@@ -22,60 +22,65 @@ function std(name,color,metalness,roughness,extra={}){const m=new T.MeshStandard
 function phys(name,color,metalness,roughness,extra={}){return new T.MeshPhysicalMaterial({name,color,metalness,roughness,...extra})}
 function canvas(w,h=w){let c=document.createElement('canvas');c.width=w;c.height=h;return c}
 function tex(c,color=true,repeatX=1,repeatY=1){let t=new T.CanvasTexture(c);if(color)t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(repeatX,repeatY);t.anisotropy=8;return t}
-function noiseMaps(kind,w=384){
- const c=canvas(w),ct=c.getContext('2d'),im=ct.createImageData(w,w),heights=new Float32Array(w*w);
- const cfg={concrete:{base:[93,103,107],amp:18,grain:13},steel:{base:[153,162,163],amp:14,grain:9},card:{base:[162,119,73],amp:12,grain:14},paint:{base:[229,231,226],amp:3,grain:5},rubber:{base:[52,57,59],amp:5,grain:7}}[kind];
+// Tileable fBm noise, separate albedo / normal / roughness channels.
+// Input colors approximate measured industrial surfaces rather than display whites.
+function noiseMaps(kind,w=768){
+ const c=canvas(w),ct=c.getContext('2d'),im=ct.createImageData(w,w),heights=new Float32Array(w*w),rough=new Float32Array(w*w);
+ const cfg={concrete:{base:[88,91,88],amp:19,grain:8,rough:.54},steel:{base:[151,155,152],amp:5,grain:7,rough:.36},card:{base:[151,110,66],amp:10,grain:17,rough:.86},paint:{base:[217,218,210],amp:4,grain:4,rough:.31},rubber:{base:[46,49,49],amp:4,grain:11,rough:.76},wall:{base:[156,161,157],amp:7,grain:5,rough:.64},yellow:{base:[210,152,45],amp:9,grain:8,rough:.62},powder:{base:[48,56,59],amp:6,grain:9,rough:.55}}[kind];
+ const grids=[4,9,21,49,113].map(n=>({n,a:Float32Array.from({length:n*n},()=>rand()*2-1)}));
+ function sample(g,x,y){const X=x/w*g.n,Y=y/w*g.n,i=Math.floor(X),j=Math.floor(Y),u=smooth(X-i),v=smooth(Y-j);const at=(a,b)=>g.a[((b+g.n)%g.n)*g.n+((a+g.n)%g.n)];return lerp(lerp(at(i,j),at(i+1,j),u),lerp(at(i,j+1),at(i+1,j+1),u),v)}
  for(let y=0;y<w;y++)for(let x=0;x<w;x++){
   const j=y*w+x,k=j*4;
-  const low=Math.sin(x*.026+Math.sin(y*.031)*2)*Math.cos(y*.037+Math.sin(x*.013));
-  const fine=kind==='steel'?Math.sin(y*1.78+x*.006)*.65:kind==='card'?Math.sin(x*1.27+y*.045)*.38:0;
-  let n=low*cfg.amp+(rand()-.5)*cfg.grain+fine*cfg.grain;
-  heights[j]=n/30;
+  let f=sample(grids[0],x,y)*.48+sample(grids[1],x,y)*.28+sample(grids[2],x,y)*.15+sample(grids[3],x,y)*.07+sample(grids[4],x,y)*.04;
+  let fine=kind==='steel'?((Math.sin(y*2.7+x*.002)*.62)+(rand()-.5)*.22):kind==='card'?Math.sin(y*2.1+sample(grids[3],x,y)*3)*.45:rand()-.5;
+  let n=f*cfg.amp+fine*cfg.grain;
+  if(kind==='concrete'){let p=sample(grids[4],x,y);n-=Math.max(0,p-.64)*22;}
+  heights[j]=(f*.18+fine*.10)*(kind==='concrete'?1.15:kind==='steel'?.30:.32);
+  rough[j]=clamp(cfg.rough+f*.11+fine*.034,.08,.99);
   for(let q=0;q<3;q++)im.data[k+q]=clamp(cfg.base[q]+n,0,255);
   im.data[k+3]=255;
  }
  ct.putImageData(im,0,0);
  if(kind==='concrete'){
-   for(let i=0;i<140;i++){let x=rand()*w,y=rand()*w,r=rand()*15+1;ct.fillStyle='rgba(12,23,26,'+(rand()*.06)+')';ct.beginPath();ct.ellipse(x,y,r,r*.45,rand()*Math.PI,0,Math.PI*2);ct.fill()}
-   for(let i=0;i<170;i++){let x=rand()*w,y=rand()*w;ct.strokeStyle='rgba(240,244,237,.065)';ct.lineWidth=.6;ct.beginPath();ct.moveTo(x,y);ct.lineTo(x+rand()*19,y+rand()*8);ct.stroke()}
- }else if(kind==='card'){
-   for(let i=0;i<550;i++){let x=rand()*w,y=rand()*w;ct.strokeStyle=rand()>.5?'rgba(241,209,151,.11)':'rgba(67,39,21,.13)';ct.lineWidth=.55;ct.beginPath();ct.moveTo(x,y);ct.lineTo(x+(rand()-.5)*14,y+rand()*2);ct.stroke()}
- }else if(kind==='steel'){
-   for(let i=0;i<230;i++){let y=rand()*w,x=rand()*w;ct.strokeStyle=rand()>.5?'rgba(255,255,255,.10)':'rgba(17,25,28,.15)';ct.lineWidth=.5;ct.beginPath();ct.moveTo(x,y);ct.lineTo(x+rand()*95,y);ct.stroke()}
+  for(let i=0;i<200;i++){let x=rand()*w,y=rand()*w,r=rand()*13+1;ct.fillStyle='rgba(11,14,14,'+(rand()*.075)+')';ct.beginPath();ct.ellipse(x,y,r,r*.46,rand()*Math.PI,0,Math.PI*2);ct.fill()}
+  for(let i=0;i<220;i++){let x=rand()*w,y=rand()*w;ct.strokeStyle='rgba(218,221,209,.09)';ct.lineWidth=.65;ct.beginPath();ct.moveTo(x,y);ct.lineTo(x+rand()*24,y+rand()*12);ct.stroke()}
+ }else if(kind==='card'||kind==='steel'){
+  for(let i=0;i<(kind==='card'?1600:1000);i++){let x=rand()*w,y=rand()*w;ct.strokeStyle=rand()>.5?'rgba(255,240,210,.09)':'rgba(33,26,19,.09)';ct.lineWidth=.5;ct.beginPath();ct.moveTo(x,y);ct.lineTo(x+rand()*(kind==='steel'?145:16),y+(kind==='steel'?0:rand()*1.4));ct.stroke()}
  }
- const nc=canvas(w),nctx=nc.getContext('2d'),ni=nctx.createImageData(w,w);
+ const nc=canvas(w),nctx=nc.getContext('2d'),ni=nctx.createImageData(w,w),rc=canvas(w),rctx=rc.getContext('2d'),ri=rctx.createImageData(w,w);
  for(let y=0;y<w;y++)for(let x=0;x<w;x++){
-  const j=y*w+x,k=j*4;let dx=heights[y*w+(x+1)%w]-heights[y*w+(x+w-1)%w],dy=heights[((y+1)%w)*w+x]-heights[((y+w-1)%w)*w+x];
-  const nn=v(-dx*.30,-dy*.30,1).normalize();ni.data[k]=nn.x*127.5+127.5;ni.data[k+1]=nn.y*127.5+127.5;ni.data[k+2]=nn.z*127.5+127.5;ni.data[k+3]=255;
- }nctx.putImageData(ni,0,0);return [tex(c),tex(nc,false)];
+  const j=y*w+x,k=j*4,dx=heights[y*w+(x+1)%w]-heights[y*w+(x+w-1)%w],dy=heights[((y+1)%w)*w+x]-heights[((y+w-1)%w)*w+x],len=Math.sqrt(1+dx*dx+dy*dy);
+  ni.data[k]=-dx/len*127.5+127.5;ni.data[k+1]=dy/len*127.5+127.5;ni.data[k+2]=127.5+127.5/len;ni.data[k+3]=255;
+  ri.data[k]=ri.data[k+1]=ri.data[k+2]=rough[j]*255;ri.data[k+3]=255;
+ }nctx.putImageData(ni,0,0);rctx.putImageData(ri,0,0);return [tex(c),tex(nc,false),tex(rc,false)];
 }
 function materials(){
- const [fc,fn]=noiseMaps('concrete'),[sc,sn]=noiseMaps('steel'),[cc,cn]=noiseMaps('card'),[pc,pn]=noiseMaps('paint'),[rc,rn]=noiseMaps('rubber');
- fc.repeat.set(4,4);fn.repeat.set(4,4);sc.repeat.set(2,2);sn.repeat.set(2,2);
- MAT.floor=phys('Epoxy coated industrial concrete',0xffffff,.02,.7,{map:fc,normalMap:fn,normalScale:new T.Vector2(.27,.27),clearcoat:.18,clearcoatRoughness:.55});
- MAT.steel=phys('Brushed anodized aluminium',0xffffff,.76,.34,{map:sc,normalMap:sn,normalScale:new T.Vector2(.17,.12),anisotropy:.40});
- MAT.alu=phys('Anodized T-slot extrusions',0xbec8cb,.83,.28,{anisotropy:.32});
- MAT.chrome=phys('Machined stainless tool',0xcad4d5,1,.2);
- MAT.white=phys('Powder-coated ceramic robot shell',0xffffff,.20,.32,{map:pc,normalMap:pn,normalScale:new T.Vector2(.11,.11),clearcoat:.46,clearcoatRoughness:.22});
- MAT.black=phys('Molded black polymer',0x263137,.18,.42,{map:rc,normalMap:rn,normalScale:new T.Vector2(.21,.21)});
- MAT.rubber=std('Cable and grip rubber',0x10181c,.03,.80);
- MAT.navy=phys('Graphite equipment cabinet',0x243944,.46,.41,{clearcoat:.12});
- MAT.dark=std('Fixture gunmetal',0x34434d,.52,.39);
- MAT.slot=std('Rail channel',0x243039,.55,.52);
- MAT.teal=phys('RobotGym teal lacquer',0x137b80,.39,.33,{clearcoat:.35});
- MAT.orange=std('Safety amber powder coat',0xd9952e,.2,.38);
- MAT.red=phys('Emergency stop red',0xc92e2f,.2,.32,{clearcoat:.4});
- MAT.yellow=std('Floor safety yellow',0xe8ad3f,.04,.58);
- MAT.paper=std('Kraft board',0xffffff,.02,.88,{map:cc,normalMap:cn,normalScale:new T.Vector2(.17,.17)});
- MAT.edge=std('Cardboard corrugation',0x946842,.0,.89);
- MAT.foam=std('Anti-slip fixture',0x35434a,.0,.82);
- MAT.concrete=std('Architectural grey concrete',0x65777f,.02,.84,{map:fc});
- MAT.wall=std('Modular insulated panel',0x9ca9aa,.12,.52);
- MAT.glass=phys('Inspection glazing',0x72a8b0,.0,.12,{transparent:true,opacity:.21,depthWrite:false,side:T.DoubleSide,clearcoat:1});
- MAT.lens=phys('Optical glass',0x0c2534,.58,.12,{clearcoat:1,clearcoatRoughness:.07});
- MAT.light=std('Linear LED diffuser',0xd9f8f7,.0,.32,{emissive:0xc5ebff,emissiveIntensity:2.6});
- MAT.green=std('Status LED',0x69f0b6,.15,.37,{emissive:0x3ae29c,emissiveIntensity:2});
- MAT.blueLed=std('Sensor LED',0x6ac6ee,.12,.36,{emissive:0x1d9bec,emissiveIntensity:1.8});
+ const sets={};for(const k of ['concrete','steel','card','paint','rubber','wall','yellow','powder'])sets[k]=noiseMaps(k);
+ const maps=(k,repeat=1,normal=.7)=>{const a=sets[k].map(t=>t.clone());a.forEach(t=>{t.repeat.set(repeat,repeat);t.needsUpdate=true});return {map:a[0],normalMap:a[1],roughnessMap:a[2],normalScale:new T.Vector2(normal,normal)}};
+ MAT.floor=phys('Sealed trowelled concrete',0xffffff,.05,1,{...maps('concrete',1.2,.75),clearcoat:.28,clearcoatRoughness:.55});
+ MAT.steel=phys('Brushed anodized aluminium',0xffffff,.83,1,{...maps('steel',1,.7),anisotropy:.52});
+ MAT.alu=phys('Anodized T-slot extrusions',0xc6c9c5,.85,.36,{anisotropy:.42});
+ MAT.chrome=phys('Machined stainless tool',0xc4c8c3,1,.23);
+ MAT.white=phys('Satin powder-coated robot shell',0xffffff,.08,1,{...maps('paint',1,.8),clearcoat:.32,clearcoatRoughness:.29});
+ MAT.black=phys('Molded black polymer',0x8d999a,.04,1,{...maps('rubber',1,.72)});
+ MAT.rubber=std('Cable and grip rubber',0x242929,.02,.85);
+ MAT.navy=phys('Graphite equipment cabinet',0xffffff,.16,1,{...maps('powder',1,.55),clearcoat:.10});
+ MAT.dark=std('Fixture gunmetal',0x414c4c,.64,.44);
+ MAT.slot=std('Rail channel',0x202627,.45,.59);
+ MAT.teal=phys('RobotGym teal lacquer',0x2d7270,.32,.43,{clearcoat:.25});
+ MAT.orange=std('Safety amber powder coat',0xd39639,.15,.46);
+ MAT.red=phys('Emergency stop red',0xc32823,.12,.35,{clearcoat:.35});
+ MAT.yellow=std('Worn safety floor paint',0xffffff,.02,1,maps('yellow',1,.62));
+ MAT.paper=std('Kraft board',0xffffff,.02,1,maps('card',1,.75));
+ MAT.edge=std('Cardboard corrugation',0x986638,.0,.91);
+ MAT.foam=std('Anti-slip fixture',0x82908d,.0,1,maps('rubber',2,.8));
+ MAT.concrete=std('Architectural grey concrete',0x9da7a1,.02,1,maps('concrete',.60,.65));
+ MAT.wall=std('Modular insulated panel',0xffffff,.08,1,maps('wall',.8,.55));
+ MAT.glass=phys('Inspection glazing',0x9ec5c5,.0,.13,{transparent:true,opacity:.17,depthWrite:false,side:T.DoubleSide,clearcoat:1});
+ MAT.lens=phys('Optical glass',0x102b36,.64,.11,{clearcoat:1,clearcoatRoughness:.07});
+ MAT.light=std('Linear LED diffuser',0xd9f8f7,.0,.32,{emissive:0xe5f2ff,emissiveIntensity:4.2});
+ MAT.green=std('Status LED',0x69f0b6,.15,.37,{emissive:0x3ae29c,emissiveIntensity:3});
+ MAT.blueLed=std('Sensor LED',0x6ac6ee,.12,.36,{emissive:0x1d9bec,emissiveIntensity:2.4});
  MAT.blackText=std('Printed dark label',0x15262c,.04,.8);
  MAT.whiteText=std('Printed marking',0xdce6e4,.02,.65);
 }
@@ -85,7 +90,7 @@ function geobox(w,h,d,b=0){
  let g;if(!b)g=new T.BoxGeometry(w,h,d);else{
   b=Math.min(b,w*.22,h*.22,d*.22);const ww=w/2-b,hh=h/2-b;
   const s=new T.Shape();s.moveTo(-ww,-hh);s.lineTo(ww,-hh);s.lineTo(ww,hh);s.lineTo(-ww,hh);s.closePath();
-  g=new T.ExtrudeGeometry(s,{depth:d-2*b,steps:1,bevelEnabled:true,bevelSize:b,bevelThickness:b,bevelSegments:2,curveSegments:2});g.translate(0,0,-d*.5+b);
+  g=new T.ExtrudeGeometry(s,{depth:d-2*b,steps:1,bevelEnabled:true,bevelSize:b,bevelThickness:b,bevelSegments:3,curveSegments:3});g.translate(0,0,-d*.5+b);
  }
  cache.set(k,g);return g;
 }
@@ -101,7 +106,7 @@ function label(name,parent,body,x,y,z,w,h,opts={}){
  const c=canvas(1024,Math.max(96,Math.floor(1024*h/w))),ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);
  if(opts.bg){ctx.fillStyle=opts.bg;ctx.fillRect(0,0,c.width,c.height)}
  ctx.fillStyle=opts.color||'#e0ebe8';ctx.textAlign=opts.align||'center';ctx.textBaseline='middle';ctx.font='bold '+Math.round(c.height*(opts.size||.55))+'px Arial,sans-serif';ctx.fillText(body,opts.align==='left'?45:c.width/2,c.height*.52,c.width-45);
- const texture=tex(c),mat=new T.MeshBasicMaterial({map:texture,transparent:true,side:T.DoubleSide,depthWrite:false});const p=mesh(name,new T.PlaneGeometry(w,h),mat,parent,x,y,z,false);return p;
+ const texture=tex(c),mat=new T.MeshStandardMaterial({map:texture,transparent:true,side:T.DoubleSide,depthWrite:false,roughness:.72,metalness:0});const p=mesh(name,new T.PlaneGeometry(w,h),mat,parent,x,y,z,false);return p;
 }
 function bolt(parent,x,y,z,r=.014,mat=MAT.chrome,axis='y'){
  const b=cylinder('Hex socket fastener',parent,x,y,z,r,.010,mat,r,6);if(axis==='z')b.rotation.x=Math.PI/2;else if(axis==='x')b.rotation.z=Math.PI/2;
@@ -114,7 +119,7 @@ function profile(name,parent,a,b,t=.075){
  return g;
 }
 function floorSign(parent,x,z,w,d,body,bg,fg){
- const p=label(body,parent,body,x,.012,z,w,d,{bg,color:fg,size:.49});p.rotation.x=-Math.PI/2;return p;
+ const p=label(body,parent,body,x,.0025,z,w,d,{bg,color:fg,size:.49});p.rotation.x=-Math.PI/2;return p;
 }
 function marking(parent,x,z,w,d,color=MAT.yellow){return box('Floor safety marking',parent,x,.006,z,w,.009,d,color,0,false)}
 function LEDbar(parent,x,y,z,length=1,rotate=0){let g=group('Linear industrial luminaire',parent,x,y,z);g.rotation.z=rotate;box('Light housing',g,0,0,0,length,.066,.115,MAT.navy,.008);box('Emissive diffuser',g,0,-.035,0,length-.05,.009,.083,MAT.light,.003,false);for(let dx of [-length*.43,length*.43])box('Suspension bracket',g,dx,.05,0,.045,.06,.09,MAT.steel,.004);return g}
@@ -158,6 +163,93 @@ function buildArchitecture(){
  label('Emergency stop text',architecture,'E-STOP',-2.14,1.25,-2.704,.22,.08,{color:'#1e262a',size:.55});
  LEDbar(architecture,0,2.79,-2.25,2.85);
  LEDbar(architecture,0,2.79,-.65,2.85);
+}
+// Context is illustrative adjacent lab volume; only the marked cell is 36 m².
+let hall,ceiling,ambientLights=[];
+function detailEnvironment(){
+ hall=group('Adjacent science park lab context',architecture);
+ ceiling=group('Structural ceiling and utilities',hall);
+ // Continuous floor at cell elevation: four surrounding rectangles, no overlap.
+ for(const [x,z,w,d] of [[0,5.65,14,5.3],[0,-4.85,14,3.7],[-5,0,4,6],[5,0,4,6]])box('Continuous sealed concrete',hall,x,-.13,z,w,.254,d,MAT.floor,.005);
+ for(const [x,z,w,d] of [[-.0,4.1,12.8,.006],[-4.1,0,.006,6],[4.1,0,.006,6],[0,-4.1,12.8,.006]])box('Surrounding expansion seam',hall,x,-.001,z,w,.004,d,MAT.rubber);
+ box('Far rear service wall',hall,0,2.18,-6.45,14,4.36,.16,MAT.wall,.008);
+ box('Adjacent lab west wall',hall,-6.88,2.18,.60,.16,4.36,13.8,MAT.wall,.007);
+ for(let x of [-6.50,-4.45,-2.25,.05,2.3,4.55,6.55]){box('Far structural pilaster',hall,x,2.2,-6.29,.29,4.4,.31,MAT.dark,.01);box('Far panel seam',hall,x,2.15,-6.34,.011,4.22,.015,MAT.slot)}
+ for(let z of [-5.6,-2.6,.5,3.5,6.5]){box('West column',hall,-6.73,2.19,z,.31,4.38,.34,MAT.dark,.012);box('West baseboard',hall,-6.77,.105,z,.05,.21,2.9,MAT.dark)}
+ // Lit observation corridor beyond window: framed door, equipment storage, safety rails.
+ for(let z of [-4.8,-1.9,1.05]){
+  box('Adjacent lab storage frame',hall,-5.83,1.06,z,.76,2.12,1.38,MAT.navy,.018);
+  for(let k=0;k<3;k++){let dz=z-.45+k*.45;box('Storage cabinet door',hall,-5.415,1.04,dz,.07,1.90,.42,MAT.wall,.006);box('Cabinet pull',hall,-5.36,1.10,dz+.13,.06,.18,.035,MAT.dark,.004);box('Door label',hall,-5.37,1.66,dz,.015,.07,.18,MAT.navy)}
+  box('Shelf plinth',hall,-5.83,.09,z,.8,.18,1.43,MAT.dark);
+ }
+ // Continuous glass corridor mullions at west side, handrail and baseplate.
+ for(let z=-5.6;z<3.6;z+=1.45){box('Corridor window frame',hall,-6.06,2.53,z,.093,1.36,.075,MAT.alu,.005);box('Corridor glass inset',hall,-6.07,2.51,z+.71,.035,1.18,1.35,MAT.glass,0,false);}
+ box('Corridor upper header',hall,-6.06,3.23,-.95,.14,.14,9.3,MAT.dark,.005);
+ for(let z of [-4.8,-1.9,1.05])LEDbar(hall,-4.63,3.45,z,2.25,0);
+ // Back wall's exposed panel upper extensions, wall safety and service conduits.
+ for(let x=-2.80;x<=2.85;x+=1.4)box('Wall extension mullion',hall,x,3.56,-2.93,.10,.95,.14,MAT.navy,.007);
+ box('Clerestory frosted strip',hall,0,3.57,-2.96,5.57,.78,.10,MAT.glass);
+ box('Upper structural lintel',hall,0,4.06,-2.88,6.0,.15,.24,MAT.dark,.008);
+ // Ceiling plane and regularly spaced I-beams. Hidden in elevation / cutaway view.
+ box('Ceiling slab',ceiling,0,4.40,.1,14.1,.22,13.2,MAT.concrete,.009,false);
+ for(let z of [-5.2,-2.3,.6,3.5,6.4]){
+  box('Steel ceiling beam web',ceiling,0,4.14,z,13.85,.27,.12,MAT.navy,.004);
+  for(let y of [3.985,4.29])box('Steel ceiling beam flange',ceiling,0,y,z,13.85,.026,.29,MAT.dark,.003);
+  for(let x of [-4.6,0,4.6])LEDbar(ceiling,x,3.90,z+.45,2.45);
+ }
+ // HVAC duct, rolled joints, suspension ties and insulated air outlets.
+ function duct(a,b,r){rod('Galvanized HVAC duct',ceiling,a,b,r,MAT.steel,r,40);const A=v(...a),B=v(...b),axis=B.clone().sub(A).normalize();for(let t=.10;t<.97;t+=.17){let q=A.clone().lerp(B,t),ring=torus('Duct rolled seam',ceiling,q.x,q.y,q.z,r+.003,.008,MAT.alu);ring.quaternion.setFromUnitVectors(Z,axis);}}
+ duct([-3.7,3.65,-5.8],[-3.7,3.65,6.2],.20);duct([-3.7,3.65,-1.9],[5.8,3.65,-1.9],.15);
+ for(let z of [-4.6,-1.8,1.25,4.2]){for(let x of [-3.94,-3.46])rod('Threaded hanger',ceiling,[x,3.48,z],[x,4.30,z],.012,MAT.chrome);box('Duct hanger bracket',ceiling,-3.7,3.43,z,.52,.036,.065,MAT.dark);}
+ // Metallic conduit pipes, clips and a safety distribution box behind the station.
+ for(let x of [1.82,1.92,2.03]){tube('Surface-mounted conduit',architecture,[[x,1.60,-2.70],[x,2.08,-2.70],[x,2.23,-2.76],[x,2.78,-2.76]],.019,MAT.alu);for(let y of [1.83,2.15,2.67])box('Conduit clip',architecture,x,y,-2.76,.055,.037,.07,MAT.dark,.003);}
+ box('Network distribution junction',architecture,-2.38,1.73,-2.77,.37,.40,.17,MAT.navy,.013);
+ box('Network junction door',architecture,-2.38,1.73,-2.675,.34,.36,.023,MAT.steel,.007);
+ label('Electrical warning',architecture,'24V DC  /  LAN',-2.38,1.79,-2.660,.29,.066,{bg:'#2c3435',color:'#e6d59d',size:.50});
+ for(let i=0;i<5;i++)tube('Patch cable',architecture,[[-2.49+i*.048,1.53,-2.69],[-2.49+i*.048,1.42,-2.65],[-2.60+i*.045,1.03,-2.72],[-2.60+i*.045,.20,-2.75]],.009,i%2?MAT.teal:MAT.rubber);
+ // Near aisle rubber protection strip, subtly worn edge marks and stainless threshold.
+ for(let x of [-2.53,2.53])for(let z=-2.22;z<2.21;z+=.38){if(rand()>.64)marking(root,x+(rand()-.5)*.037,z,.014,.025,MAT.dark);}
+ const scratch=canvas(512,512),ctx=scratch.getContext('2d');ctx.clearRect(0,0,512,512);
+ for(let j=0;j<120;j++){let x=rand()*512,y=rand()*512;ctx.strokeStyle='rgba(28,31,29,'+(rand()*.17)+')';ctx.lineWidth=.5+rand()*1.7;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+(rand()-.5)*76,y+rand()*46);ctx.stroke();}
+ const st=tex(scratch);const sm=new T.MeshStandardMaterial({map:st,transparent:true,roughness:.8,depthWrite:false,opacity:.72});
+ for(let [x,z,w,d] of [[0,1.42,3.6,1.70],[-1.9,.72,1.15,1.72],[2.04,-.15,1.30,1.70]]){let o=mesh('Foot traffic micro-scuffs',new T.PlaneGeometry(w,d),sm,root,x,.013,z,false);o.rotation.x=-Math.PI/2}
+}
+function detailWorkcell(){
+ // Extra service details are real geometry, not baked into the render.
+ let G=group('Service accessories',root);
+ for(let x of [-1.52,1.52])for(let z of [-.98,.24]){
+  box('Triangular mounting bracket',G,x,.78,z,.16,.08,.17,MAT.alu,.01);
+  for(let k of [-1,1])bolt(G,x+k*.053,.82,z,.012,MAT.chrome);
+ }
+ box('Under-table wiring duct',G,0,.72,-.91,2.77,.13,.14,MAT.navy,.008);
+ for(let x=-1.27;x<1.30;x+=.075)box('Slotted wiring duct fin',G,x,.72,-.83,.031,.085,.021,MAT.slot);
+ for(let k=0;k<4;k++)tube('Bench cable loom',G,[[ -1.46,.40,-.83+k*.025],[-1.46,.70,-.85+k*.025],[-.85,.72,-.85+k*.025],[.87,.72,-.85+k*.025],[1.46,.72,-.85+k*.025],[1.52,.43,-.85+k*.025]],.009,k===2?MAT.teal:MAT.rubber);
+ // Pedestal stack tower and operator pendant with calibrated stop button.
+ const p=group('Operator teach pendant',G,1.55,.91,.38);
+ box('Pendant housing',p,0,.072,0,.15,.15,.22,MAT.navy,.015);box('Pendant rubber bumper',p,0,.061,.005,.162,.052,.235,MAT.black,.010);
+ box('Pendant LCD',p,0,.149,-.026,.111,.007,.088,MAT.black,.003);
+ for(let x of [-.039,0,.039])for(let z of [.032,.064])box('Pendant membrane key',p,x,.153,z,.025,.008,.022,MAT.steel,.002);
+ let sw=cylinder('Pendant emergency stop',p,-.054,.163,-.068,.025,.022,MAT.red,.029,24);
+ tube('Pendant tether',G,[[1.55,.99,.27],[1.73,.90,.30],[1.72,.58,.30],[1.64,.41,-.32],[1.43,.61,-.79]],.011,MAT.rubber);
+ // A signal tower, genuine mounting base, amber and green lenses.
+ const tower=group('Machine status stack light',G,1.83,2.62,-1.16);
+ cylinder('Stack light base',tower,0,.04,0,.055,.08,MAT.navy);
+ cylinder('Stack light support',tower,0,.13,0,.022,.17,MAT.chrome);
+ cylinder('Stack light green lens',tower,0,.25,0,.041,.070,MAT.green,.041,32);
+ cylinder('Stack light amber lens',tower,0,.325,0,.041,.070,MAT.orange,.041,32);
+ cylinder('Stack light red lens',tower,0,.40,0,.041,.070,MAT.red,.041,32);
+ cylinder('Stack light cap',tower,0,.447,0,.043,.019,MAT.black,.043,32);
+ // Calibration artifact, checkerboard, serial tag and a spare carton outside work envelope.
+ let checker=canvas(384,288),ct=checker.getContext('2d');ct.fillStyle='#eeeae0';ct.fillRect(0,0,384,288);ct.fillStyle='#151a19';for(let i=0;i<8;i++)for(let j=0;j<6;j++)if((i+j)%2===0)ct.fillRect(i*48,j*48,48,48);
+ let cm=std('Calibration board print',0xffffff,0,.8,{map:tex(checker)});
+ box('Calibration target aluminium plate',G,-1.29,1.012,-.08,.27,.009,.21,MAT.alu,.003);
+ let cal=mesh('8x6 checkerboard calibration artifact',new T.PlaneGeometry(.25,.1875),cm,G,-1.29,1.018,-.08,false);cal.rotation.x=-Math.PI/2;
+ for(let x of [-1.41,-1.17])bolt(G,x,1.020,-.18,.008);
+ for(let z of [-.27,.23]){box('Worktop rear tool strip',G,-1.19,1.005,z,.14,.019,.10,MAT.dark,.003)}
+ // Small sensor interface box mounted to the side of capture gantry.
+ box('PoE and trigger I/O module',G,1.83,1.59,-1.16,.15,.32,.11,MAT.navy,.008);
+ label('I/O plate',G,'TRIGGER I/O',1.83,1.68,-1.098,.12,.04,{color:'#dde5e0',size:.44});
+ for(let i=0;i<5;i++){box('Ethernet port',G,1.83,1.60-i*.034,-1.098,.049,.020,.009,MAT.black,.002);let L=cylinder('I/O link activity',G,1.876,1.60-i*.034,-1.09,.005,.006,MAT.green,.005,10);L.rotation.x=Math.PI/2;}
 }
 function bench(){
  const bench=group('Industrial modular workbench',root,0,0,-.37);
@@ -243,7 +335,7 @@ function monitor(parent,x,y,z,rot=0){
  const g=group('HMI data acquisition display',parent,x,y,z);g.rotation.y=rot;
  box('HMI casing',g,0,0,0,.66,.405,.055,MAT.navy,.016);
  box('HMI protective bezel',g,0,0,.032,.633,.378,.018,MAT.black,.010);
- const tm=screenTexture(),m=new T.MeshStandardMaterial({map:tm,emissiveMap:tm,emissive:0xffffff,emissiveIntensity:.72,metalness:.1,roughness:.29});
+ const tm=screenTexture(),m=new T.MeshStandardMaterial({map:tm,emissiveMap:tm,emissive:0xffffff,emissiveIntensity:.43,metalness:.1,roughness:.29});
  mesh('Live dashboard screen',new T.PlaneGeometry(.598,.337),m,g,0,.006,.043,false);
  box('HMI stand',g,0,-.27,-.026,.062,.18,.073,MAT.steel,.008);
  box('HMI foot',g,0,-.37,-.02,.25,.027,.17,MAT.steel,.006);
@@ -289,9 +381,14 @@ function joint(name,parent,r,w){
 }
 function taperedLink(name,parent,L,r1,r2){
  const g=group(name,parent);const pts=[[-L*.5,r1*.72],[-L*.46,r1*.91],[-L*.35,r1],[-L*.15,r1*.91],[L*.17,r2*1.04],[L*.38,r2],[L*.47,r2*.9],[L*.50,r2*.72]];
- const shape=pts.map(([y,r])=>new T.Vector2(r,y));mesh('Tapered powder-coated structural housing',new T.LatheGeometry(shape,36),MAT.white,g);
+ const shape=pts.map(([y,r])=>new T.Vector2(r,y));mesh('Tapered powder-coated structural housing',new T.LatheGeometry(shape,64),MAT.white,g);
  for(let yy of [-L*.43,L*.43]){let ring=torus('Joint seam',g,0,yy,0,yy<0?r1*.88:r2*.87,.006,MAT.black);ring.rotation.x=Math.PI/2}
  const inner=box('Stamped link reinforcement',g,0,0,r1*.69,r1*.85,L*.67,.032,MAT.steel,.009);
+ for(let z of [-1,1]){
+  box('Molded access cover',g,0,-L*.04,z*(r1*.70),r1*.70,L*.38,.019,MAT.white,.013);
+  for(let yy of [-L*.19,L*.12]){let b=bolt(g,0,yy,z*(r1*.82),r1*.065,MAT.chrome,'z');}
+ }
+ label('Link serial plate',g,'RG–A6',0,-L*.06,r1*.834,r1*.71,L*.09,{bg:'#424949',size:.55,color:'#e4e9e3'});
  for(let yy of [-L*.20,L*.20])bolt(g,0,yy,r1*.72,r1*.085,MAT.chrome,'z');
  return g;
 }
@@ -315,11 +412,19 @@ function gripper(parent){
 function robot(name,x,z,side){
  const R=group(name,root),bY=1.08;
  const base=group('Bolted mounting base',R,x,bY,z);
+ // 70 mm machined adapter mates the robot base to the 1.01 m worktop.
+ cylinder('Machined robot mounting adapter',base,0,-.035,0,.207,.070,MAT.steel,.207,64);
+ cylinder('Thin anti-vibration shim',base,0,-.071,0,.209,.005,MAT.rubber,.209,64);
+ for(let i=0;i<8;i++){const a=(i+.5)*Math.PI/4;bolt(base,Math.cos(a)*.193,-.002,Math.sin(a)*.193,.010,MAT.dark);}
+
  cylinder('Robot mount plate',base,0,.022,0,.19,.044,MAT.steel,.19,48);
  for(let i=0;i<8;i++){const a=i*Math.PI/4;bolt(base,Math.cos(a)*.155,.045,Math.sin(a)*.155,.012)}
  cylinder('Rotary base',base,0,.095,0,.146,.113,MAT.dark,.135,48);
  cylinder('Rotary shell',base,0,.171,0,.134,.068,MAT.white,.121,48);cylinder('Status band',base,0,.194,0,.124,.024,MAT.teal,.124,48);
  cylinder('Turntable hub',base,0,.241,0,.106,.071,MAT.black,.105,40);
+ box('Base power inlet',base,0,.119,.135,.104,.073,.026,MAT.black,.005);
+ for(let x of [-.027,.027]){let conn=cylinder('Sealed power connector',base,x,.122,.155,.017,.030,MAT.chrome,.017,16);conn.rotation.x=Math.PI/2;}
+ label('Robot asset ID',base,side<0?'RG / A01':'RG / B01',0,.175,.138,.105,.028,{bg:'#f0eee7',color:'#1b2829',size:.55});
  const shoulder=joint('Axis 2 shoulder actuator',R,.120,.155),elbow=joint('Axis 3 elbow actuator',R,.100,.132),wrist=joint('Axis 4 wrist actuator',R,.076,.108),wrist2=joint('Axis 5 / 6 flange',R,.059,.075);
  const L1=.70,L2=.70,upper=taperedLink('Upper link',R,L1,.094,.082),lower=taperedLink('Forearm link',R,L2,.078,.062);
  const end=gripper(R);
@@ -396,7 +501,7 @@ function batchMeshes(parent,children=parent.children.slice()){
 }
 function optimize(){
  const staticChildren=root.children.filter(o=>o!==architecture&&o!==robotA.R&&o!==robotB.R&&o!==fixture);
- batchMeshes(root,staticChildren);batchMeshes(architecture);
+ batchMeshes(root,staticChildren);batchMeshes(architecture,architecture.children.filter(o=>o!==hall));batchMeshes(hall,hall.children.filter(o=>o!==ceiling));batchMeshes(ceiling);
  // Fixture base is static; hinge geometry and grippers must retain their own pivots.
  batchMeshes(fixture,fixture.children.filter(o=>o!==fold));
  batchMeshes(fold,fold.children.filter(o=>o!==foldL&&o!==foldR));batchMeshes(foldL);batchMeshes(foldR);
@@ -429,51 +534,99 @@ function makeEnvironment(){
  const e=new T.Scene();e.background=new T.Color(0x53626a);
  const panel=(x,y,z,w,h,d,color,intensity,rotation=0)=>{let m=new T.MeshBasicMaterial({color});let o=new T.Mesh(new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.rotation.y=rotation;m.color.multiplyScalar(intensity);e.add(o)};
  panel(0,4,0,8,.05,6,0xdceeff,2.5);panel(0,1,-5,7,4,.04,0xb9d9df,1.0);panel(-5,2,0,.04,4,7,0xbde6ff,1.8);panel(4,2,3,.05,4,5,0xffd9ad,1.65);
- const pmrem=new T.PMREMGenerator(renderer);const target=pmrem.fromScene(e,.04);scene.environment=target.texture;scene.environmentIntensity=.95;pmrem.dispose();
+ const pmrem=new T.PMREMGenerator(renderer);const target=pmrem.fromScene(e,.04);scene.environment=target.texture;scene.environmentIntensity=.58;pmrem.dispose();
+}
+// Optional real-time cinematic pass: view-space depth AO, subtle emissive bloom,
+// exposure/tonemapping and vignette. The underlying PBR meshes remain interactive.
+let film=null;
+function initFilm(){
+ if(!renderer.extensions.has('EXT_color_buffer_float'))return;
+ const rt=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,format:T.RGBAFormat,depthBuffer:true,stencilBuffer:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter});
+ rt.depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType);rt.depthTexture.minFilter=rt.depthTexture.magFilter=T.NearestFilter;
+ const mat=new T.ShaderMaterial({uniforms:{tColor:{value:rt.texture},tDepth:{value:rt.depthTexture},invProjection:{value:camera.projectionMatrixInverse},resolution:{value:new T.Vector2(1,1)},projScale:{value:1}},
+ depthTest:false,depthWrite:false,toneMapped:true,
+ vertexShader:`varying vec2 uvScreen;
+ void main(){uvScreen=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+ fragmentShader:`uniform sampler2D tColor,tDepth;uniform mat4 invProjection;uniform vec2 resolution;uniform float projScale;varying vec2 uvScreen;
+ vec3 getView(vec2 uv,float d){vec4 p=invProjection*vec4(uv*2.0-1.,d*2.-1.,1.);return p.xyz/p.w;}
+ float occlusion(vec3 center,vec3 n,vec2 uv,vec2 dir,float radius){
+   vec2 q=uv+dir*radius/resolution;
+   if(any(lessThan(q,vec2(0.)))||any(greaterThan(q,vec2(1.))))return 0.;
+   float d=texture2D(tDepth,q).x;if(d>.99999)return 0.;
+   vec3 diff=getView(q,d)-center;float l=length(diff);
+   float hemi=max(0.,dot(n,diff/max(l,.0001))-.10);
+   return hemi*(1.-smoothstep(.045,.62,l))*smoothstep(.004,.025,l);
+ }
+ void main(){
+   vec2 uv=uvScreen;vec3 c=texture2D(tColor,uv).rgb;float d=texture2D(tDepth,uv).x;float ao=0.;
+   if(d<.99999){vec3 p=getView(uv,d);vec3 n=normalize(cross(dFdx(p),dFdy(p)));if(n.z<0.)n=-n;
+     float radius=clamp(projScale*.36/max(-p.z,.1),4.,42.);
+     float angle=6.2831853*fract(sin(dot(floor(gl_FragCoord.xy/2.),vec2(12.9898,78.233)))*43758.5453);
+     for(int i=0;i<8;i++){float a=angle+6.2831853*float(i)/8.;vec2 dir=vec2(cos(a),sin(a));ao+=occlusion(p,n,uv,dir,radius*.48)+occlusion(p,n,uv,dir,radius);}
+     ao=min(.30,ao*.095);
+   }
+   // Very restrained bloom on physical emitters; no broad artificial flare.
+   vec3 glow=vec3(0.);
+   for(int i=0;i<8;i++){float a=6.2831853*float(i)/8.;vec2 off=vec2(cos(a),sin(a))*5./resolution;vec3 z=texture2D(tColor,uv+off).rgb;glow+=max(z-vec3(1.35),vec3(0.));}
+   c=c*(1.-ao)+glow*.010;
+   float vig=1.-.12*smoothstep(.38,.80,length((uv-.5)*vec2(1.12,1.)));
+   gl_FragColor=vec4(c*vig,1.);
+   #include <tonemapping_fragment>
+   #include <colorspace_fragment>
+ }`});
+ const fs=new T.Scene();const quad=new T.Mesh(new T.PlaneGeometry(2,2),mat);quad.frustumCulled=false;fs.add(quad);film={rt,mat,scene:fs,camera:new T.Camera()};
+}
+function resizeFilm(){if(!film)return;const sz=renderer.getDrawingBufferSize(new T.Vector2());film.rt.setSize(sz.x,sz.y);film.mat.uniforms.resolution.value.copy(sz);}
+function drawScene(){
+ if(!highQuality||!film){renderer.render(scene,camera);return;}
+ film.mat.uniforms.projScale.value=film.rt.height*.5*camera.projectionMatrix.elements[5];
+ try{renderer.setRenderTarget(film.rt);renderer.render(scene,camera);renderer.setRenderTarget(null);renderer.render(film.scene,film.camera);}catch(e){console.warn('Cinematic rendering disabled:',e);renderer.setRenderTarget(null);film.rt.dispose();film.mat.dispose();film=null;renderer.render(scene,camera);$('render-status').textContent='PBR · 1:1 · WEBGL2';}
 }
 function init(){
- renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.65));renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.10;
+ renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.65));renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.95;
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
  host.appendChild(renderer.domElement);
- scene=new T.Scene();scene.background=new T.Color(0x16252e);scene.fog=new T.Fog(0x16252e,15,28);
- camera=new T.PerspectiveCamera(45,1,.035,65);camera.position.set(3.65,3.6,6.65);
- controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,1.16,-.18);controls.enableDamping=true;controls.dampingFactor=.085;controls.minDistance=1.15;controls.maxDistance=13;controls.maxPolarAngle=Math.PI/2-.025;
- controls.addEventListener('change',()=>{dirty=true});controls.update();
+ scene=new T.Scene();scene.background=new T.Color(0x16252e);scene.fog=new T.Fog(0x263439,22,38);
+ camera=new T.PerspectiveCamera(44,1,.035,65);camera.position.set(4.05,2.53,5.70);
+ controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,1.48,-.38);controls.enableDamping=true;controls.dampingFactor=.085;controls.minDistance=1.15;controls.maxDistance=13;controls.maxPolarAngle=Math.PI/2-.025;
+ controls.addEventListener('change',()=>{dirty=true});controls.update();initFilm();
  makeEnvironment();materials();
- const ambient=new T.HemisphereLight(0xd9f4ff,0x9d9a83,1.08);scene.add(ambient);
- const key=new T.DirectionalLight(0xfff2e6,2.5);key.position.set(4,6,4);key.castShadow=true;key.shadow.mapSize.set(2048,2048);key.shadow.camera.left=-4.9;key.shadow.camera.right=4.9;key.shadow.camera.top=4.9;key.shadow.camera.bottom=-4.9;key.shadow.camera.near=.3;key.shadow.camera.far=18;key.shadow.bias=-.0001;key.shadow.normalBias=.018;key.shadow.radius=3.6;scene.add(key);
- const fill=new T.DirectionalLight(0xa4d6ff,1.15);fill.position.set(-5,3,1);scene.add(fill);
- let back=new T.DirectionalLight(0xe2f2eb,1.35);back.position.set(0,4,-4);scene.add(back);
- const warm=new T.SpotLight(0xffdfb2,28,9,.65,.86,2);warm.position.set(2.0,3.25,.8);warm.target.position.set(.30,1.05,-.18);scene.add(warm,warm.target);
- const task=new T.SpotLight(0xcbefff,24,7,.75,.7,2);task.position.set(-1.6,2.8,-.3);task.target.position.set(0,1.2,-.1);scene.add(task,task.target);
+ const ambient=new T.HemisphereLight(0xc5e2ff,0x626f63,.56);scene.add(ambient);
+ const key=new T.DirectionalLight(0xffe9ce,1.55);key.position.set(3.7,6,4.7);key.castShadow=true;key.shadow.mapSize.set(3072,3072);key.shadow.camera.left=-5.2;key.shadow.camera.right=5.2;key.shadow.camera.top=5.2;key.shadow.camera.bottom=-5.2;key.shadow.camera.near=.3;key.shadow.camera.far=20;key.shadow.bias=-.00015;key.shadow.normalBias=.013;key.shadow.radius=3.5;scene.add(key);
+ const fill=new T.DirectionalLight(0xaecfff,.48);fill.position.set(-5,3,1);scene.add(fill);
+ const back=new T.DirectionalLight(0xe1f0ed,.58);back.position.set(0,4,-4);scene.add(back);
+ function spot(c,p,t,power,angle,shadow=false){const o=new T.SpotLight(c,power,9,angle,.60,2);o.position.set(...p);o.target.position.set(...t);if(shadow){o.castShadow=true;o.shadow.mapSize.set(1024,1024);o.shadow.bias=-.00007;o.shadow.normalBias=.018;o.shadow.camera.near=.1;o.shadow.camera.far=8;}scene.add(o,o.target);return o;}
+ spot(0xffe4ba,[1.25,3.78,1.55],[.15,1.08,-.18],70,.80,true);
+ spot(0xd8f2ff,[-1.25,3.15,-.94],[0,1.14,-.18],45,.95);
+ spot(0xb3e1ff,[-4.8,3.6,-.25],[-3,1.0,-.5],90,1.0);
  root=group('RobotGym 6 x 6 metre showcase',scene);
  let stage=mesh('Studio surrounding floor',new T.PlaneGeometry(80,80),std('Surrounding dark floor',0x1f2e35,.02,.87),scene,0,-.263,0,false);stage.rotation.x=-Math.PI/2;
- buildArchitecture();bench();gantry();enclosure();cardboard();
+ buildArchitecture();bench();gantry();enclosure();cardboard();detailEnvironment();detailWorkcell();
  robotA=robot('ROBOT A · primary arm',-1.03,-.65,-1);robotB=robot('ROBOT B · secondary arm',1.03,-.65,1);
  optimize();
  for(const [name,pos] of [['ROBOT A',[-1.03,1.95,-.65]],['ROBOT B',[1.03,1.95,-.65]],['RGB-D × 4',[0,2.73,-.37]],['6D POSE / FIXTURE',[0,1.18,-.18]],['EDGE COMPUTE',[2.34,1.53,-.8]]]){
   const e=document.createElement('div');e.className='hotspot';e.textContent=name;e.hidden=true;$('hotspots').append(e);hotspots.push({e,p:v(...pos)})
  }
- const resizer=()=>{let w=Math.max(viewport.clientWidth,1),h=Math.max(viewport.clientHeight,1);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();dirty=true};new ResizeObserver(resizer).observe(viewport);resizer();
- renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();ready=false;$('loading').hidden=false;$('loading').classList.add('error');$('loading').querySelector('strong').textContent='WebGL 內容中斷';$('loading').querySelector('span').textContent='請重新整理以恢復瀏覽。'});
+ const resizer=()=>{let w=Math.max(viewport.clientWidth,1),h=Math.max(viewport.clientHeight,1);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();resizeFilm();dirty=true};new ResizeObserver(resizer).observe(viewport);resizer();
+ renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();if(!ready)return;ready=false;staticPreview('WebGL context lost');});
  updateMotion(0);updatePhase();setPlaying(false);renderer.shadowMap.needsUpdate=true;
- ready=true;$('loading').hidden=true;$('render-status').textContent='PBR · 1:1 · WEBGL2';
+ ready=true;$('loading').hidden=true;$('render-status').textContent=film?'PBR + SSAO · 1:1':'PBR · 1:1 · WEBGL2';
  dirty=true;requestAnimationFrame(render);
 }
 const views={
- hero:{pos:[3.65,3.6,6.65],target:[0,1.16,-.18],fov:45},
- task:{pos:[1.45,2.55,3.25],target:[0,1.46,-.22],fov:43},
+ hero:{pos:[4.05,2.53,5.70],target:[0,1.48,-.38],fov:44},
+ task:{pos:[1.75,2.10,2.95],target:[0,1.45,-.27],fov:44},
  vision:{pos:[.001,6.3,-.17],target:[0,1.03,-.18],fov:40},
- operator:{pos:[.20,1.71,2.34],target:[0,1.44,-.29],fov:61}
+ operator:{pos:[.06,1.70,2.12],target:[0,1.44,-.29],fov:58}
 };
-function setCamera(name){if(!ready)return;const c=views[name];currentCamera=name;
+function setCamera(name){if(!ready)return;const c=views[name];currentCamera=name;ceiling.visible=name!=='vision';renderer.shadowMap.needsUpdate=true;
  controls.enableDamping=false;controls.update();camera.position.set(...c.pos);controls.target.set(...c.target);camera.fov=c.fov;camera.updateProjectionMatrix();controls.update();controls.enableDamping=true;
  document.querySelectorAll('[data-camera]').forEach(b=>{let now=b.dataset.camera===name;b.classList.toggle('active',now);b.setAttribute('aria-pressed',String(now))});dirty=true}
 function placeLabels(){for(const {e,p} of hotspots){if(!$('labels').checked){e.hidden=true;continue}let q=p.clone().project(camera);let visible=q.z>=-1&&q.z<=1&&Math.abs(q.x)<.96&&Math.abs(q.y)<.94;e.hidden=!visible;if(visible){e.style.left=(q.x+1)*50+'%';e.style.top=(1-q.y)*50+'%'}}}
 function render(now){requestAnimationFrame(render);if(!ready)return;let delta=Math.min(.08,(now-lastTime)/1000||0);lastTime=now;
  if(playing){cycle=Math.min(DURATION,cycle+delta);updateMotion(cycle);renderer.shadowMap.needsUpdate=true;if(cycle>=DURATION)setPlaying(false)}
  controls.update();
- if(dirty){dirty=false;renderer.render(scene,camera);placeLabels()}
+ if(dirty){dirty=false;try{drawScene();placeLabels()}catch(e){ready=false;staticPreview(e)}}
 }
 function zoom(f){if(!ready)return;let d=camera.position.clone().sub(controls.target),l=clamp(d.length()*f,controls.minDistance,controls.maxDistance);camera.position.copy(controls.target).add(d.normalize().multiplyScalar(l));controls.update();dirty=true}
 function bind(){
@@ -481,21 +634,21 @@ function bind(){
  $('play').addEventListener('click',()=>{if(ready)setPlaying(!playing)});$('restart').addEventListener('click',()=>{if(ready){setPlaying(false);cycle=0;updateMotion(0);updatePhase();setPlaying(false);renderer.shadowMap.needsUpdate=true}});
  $('timeline').addEventListener('input',e=>{if(!ready)return;setPlaying(false);cycle=Number(e.target.value)/1000*DURATION;updateMotion(cycle);updatePhase();setPlaying(false);renderer.shadowMap.needsUpdate=true});
  $('labels').addEventListener('change',()=>{dirty=true});$('shell').addEventListener('change',()=>{if(!ready)return;architecture.visible=$('shell').checked;renderer.shadowMap.needsUpdate=true;dirty=true});
- $('quality').addEventListener('change',()=>{if(!ready)return;highQuality=$('quality').checked;renderer.setPixelRatio(highQuality?Math.min(devicePixelRatio||1,1.65):.9);renderer.shadowMap.enabled=highQuality;renderer.shadowMap.needsUpdate=true;dirty=true;$('render-status').textContent=highQuality?'PBR · 1:1 · WEBGL2':'PERFORMANCE · 1:1'});
+ $('quality').addEventListener('change',()=>{if(!ready)return;highQuality=$('quality').checked;renderer.setPixelRatio(highQuality?Math.min(devicePixelRatio||1,1.65):.9);resizeFilm();renderer.shadowMap.enabled=highQuality;renderer.shadowMap.needsUpdate=true;dirty=true;$('render-status').textContent=highQuality?(film?'PBR + SSAO · 1:1':'PBR · 1:1 · WEBGL2'):'PERFORMANCE · 1:1'});
  $('zoom-in').addEventListener('click',()=>zoom(.83));$('zoom-out').addEventListener('click',()=>zoom(1.2));$('reset').addEventListener('click',()=>setCamera('hero'));
  $('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(viewport.requestFullscreen)await viewport.requestFullscreen();else viewport.classList.toggle('fake-full')}catch{viewport.classList.toggle('fake-full')}});
 }
 function staticPreview(error){
  console.warn('Switching to offline-rendered preview:',error);
- const fallback=document.createElement('img');fallback.className='static-preview';fallback.alt='同一工站模型的 Blender 光照渲染預覽';fallback.src='./preview.jpg';host.replaceChildren(fallback);
+ const fallback=document.createElement('img');fallback.className='static-preview';fallback.alt='同一工站模型的 Blender 光照渲染預覽';fallback.src='./preview.jpg?v=3';host.replaceChildren(fallback);
  viewport.classList.add('static-mode');
- $('loading').hidden=true;$('render-status').textContent='BLENDER · 靜態預覽';
+ $('loading').hidden=true;$('render-status').textContent='CYCLES · V2 靜態預覽';
  document.querySelector('.controls-hint').textContent='此瀏覽器無法初始化 WebGL 2 · 使用靜態渲染預覽';
  document.querySelector('.topmeta .led').nextElementSibling.textContent='STATIC PREVIEW';
  for(const id of ['play','restart','timeline','labels','shell','quality','zoom-in','zoom-out'])$(id).disabled=true;
  document.querySelector('.helper').textContent='即時動畫需啟用 WebGL 2；此處呈現同一模型的離線渲染。';
- function choose(name){fallback.src=name==='task'?'./preview-close.jpg':'./preview.jpg';document.querySelectorAll('[data-camera]').forEach(b=>{let on=b.dataset.camera===name;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on))})}
- document.querySelectorAll('[data-camera]').forEach(b=>{if(['hero','task'].includes(b.dataset.camera))b.addEventListener('click',()=>choose(b.dataset.camera));else b.disabled=true});$('reset').addEventListener('click',()=>choose('hero'));
+ function choose(name){fallback.src=({hero:'./preview.jpg?v=3',task:'./preview-close.jpg?v=3',operator:'./preview-operator.jpg?v=3',vision:'./preview-top.jpg?v=3'})[name];document.querySelectorAll('[data-camera]').forEach(b=>{let on=b.dataset.camera===name;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on))})}
+ document.querySelectorAll('[data-camera]').forEach(b=>{if(['hero','task','operator','vision'].includes(b.dataset.camera))b.addEventListener('click',()=>choose(b.dataset.camera));else b.disabled=true});$('reset').addEventListener('click',()=>choose('hero'));
 }
 bind();
 try{init()}catch(e){console.error(e);staticPreview(e);}

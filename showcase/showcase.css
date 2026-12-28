@@ -13,3 +13,8 @@
 .static-mode .bottom-overlay{justify-content:center}
 button:disabled,input:disabled{opacity:.38;cursor:not-allowed}
 .static-mode .controls-hint{background:#101a20da;padding:7px 10px;border-radius:6px;color:#cbd6d9}
+
+/* V2 viewer: semitransparent cinematic letterbox gradients for readable overlay. */
+.viewport:before{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;background:linear-gradient(180deg,rgba(8,16,19,.65) 0%,transparent 20%,transparent 78%,rgba(8,16,19,.58) 100%)}
+.view-intro,.viewbadge{z-index:4}.view-intro p{text-shadow:0 1px 5px #0b1215}.v1-link{display:block;margin-top:12px;color:#9de0d2;font-size:12px;text-decoration:underline;text-underline-offset:3px}
+.static-mode .controls-hint{display:block;text-align:center;font-size:11px}

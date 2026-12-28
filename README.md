@@ -42,3 +42,37 @@ Online: https://ddronion.github.io/pAI/showcase/
 A detailed 6 × 6 metre dual-arm data-acquisition workstation. This original procedural Three.js scene uses PBR materials, generated base-color/normal textures, environment reflections, shadow maps, detailed aluminum T-slot profiles, articulated robot housings, four RGB-D sensors, industrial signage, and an edge-compute cabinet. The 12-second visual folding sequence uses analytic two-link IK and scored-cardboard hinge animation; it is an illustrative demonstration, not collision-checked robot control or validated physics. Preset cameras, timeline scrubbing, labels, shell visibility, quality control, and full screen are available. Static meshes are batched by material; moving robot subassemblies retain their individual transforms.
 
 If WebGL 2 is unavailable, the showcase falls back to Blender Cycles still renders of the same procedural mesh and materials (hero / close-up views); live-only controls are disabled. Lighting differs from the interactive renderer.
+
+
+### Showcase V2.0 — cinematic environment
+
+- Original Three.js geometry remains interactive at metre scale. The 36 m² cell
+  is unchanged; the new surrounding corridor and ceiling are contextual, not a
+  revised facility-area calculation.
+- Added exposed architectural utilities, suspended HVAC, ceiling structural beams,
+  corridor equipment, service conduit, wiring ducts, teach pendant, data I/O,
+  calibration checkerboard, stack light, realistic material microdetail and wear.
+- Eight deterministic 768px PBR material families with separate color, normal and
+  roughness textures. Physically based environment light, directional and spot
+  light shadows, optional depth-based screen-space ambient occlusion, subtle
+  emissive bloom and vignette (requires WebGL2 float render target extension).
+  Basic PBR rendering remains available if cinematic pass is unavailable.
+- Blender Cycles ray-traced static fallback now follows the same model, four
+  camera presets and an illustrative folding pose; V1 overview is preserved for
+  direct comparison. Offline lighting and rendering differ from Three.js.
+- The 12-second deterministic motion remains illustrative and is not validated
+  physics, collision-free motion planning or a safety assessment.
+
+
+To regenerate offline V2 stills from the web source (optional, Node.js + Blender):
+
+```sh
+npm install --no-save @napi-rs/canvas
+node tools/export_showcase.mjs /tmp/robotgym-cell
+blender -b --python tools/render_showcase.py -- /tmp/robotgym-cell /tmp/robotgym-stills
+# Optional mild edge-preserving noise reduction (requires Pillow and NumPy):
+for f in /tmp/robotgym-stills/preview*.jpg; do python tools/finish_showcase.py "$f" "showcase/$(basename "$f")"; done
+```
+
+The export utility tests every 0.1 s pose during a full sequence for finite
+transforms; this is a numerical sanity check, not a collision or physics test.
