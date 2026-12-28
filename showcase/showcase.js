@@ -436,8 +436,8 @@ function init(){
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
  host.appendChild(renderer.domElement);
  scene=new T.Scene();scene.background=new T.Color(0x16252e);scene.fog=new T.Fog(0x16252e,15,28);
- camera=new T.PerspectiveCamera(45,1,.035,65);camera.position.set(4.25,3.12,5.10);
- controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,1.23,-.24);controls.enableDamping=true;controls.dampingFactor=.085;controls.minDistance=1.15;controls.maxDistance=13;controls.maxPolarAngle=Math.PI/2-.025;
+ camera=new T.PerspectiveCamera(45,1,.035,65);camera.position.set(3.65,3.6,6.65);
+ controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,1.16,-.18);controls.enableDamping=true;controls.dampingFactor=.085;controls.minDistance=1.15;controls.maxDistance=13;controls.maxPolarAngle=Math.PI/2-.025;
  controls.addEventListener('change',()=>{dirty=true});controls.update();
  makeEnvironment();materials();
  const ambient=new T.HemisphereLight(0xd9f4ff,0x9d9a83,1.08);scene.add(ambient);
@@ -461,8 +461,8 @@ function init(){
  dirty=true;requestAnimationFrame(render);
 }
 const views={
- hero:{pos:[4.25,3.12,5.10],target:[0,1.23,-.24],fov:45},
- task:{pos:[2.55,2.30,2.47],target:[0,1.46,-.22],fov:43},
+ hero:{pos:[3.65,3.6,6.65],target:[0,1.16,-.18],fov:45},
+ task:{pos:[1.45,2.55,3.25],target:[0,1.46,-.22],fov:43},
  vision:{pos:[.001,6.3,-.17],target:[0,1.03,-.18],fov:40},
  operator:{pos:[.20,1.71,2.34],target:[0,1.44,-.29],fov:61}
 };
@@ -485,5 +485,17 @@ function bind(){
  $('zoom-in').addEventListener('click',()=>zoom(.83));$('zoom-out').addEventListener('click',()=>zoom(1.2));$('reset').addEventListener('click',()=>setCamera('hero'));
  $('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(viewport.requestFullscreen)await viewport.requestFullscreen();else viewport.classList.toggle('fake-full')}catch{viewport.classList.toggle('fake-full')}});
 }
+function staticPreview(error){
+ console.warn('Switching to offline-rendered preview:',error);
+ const fallback=document.createElement('img');fallback.className='static-preview';fallback.alt='同一工站模型的 Blender 光照渲染預覽';fallback.src='./preview.jpg';host.replaceChildren(fallback);
+ viewport.classList.add('static-mode');
+ $('loading').hidden=true;$('render-status').textContent='BLENDER · 靜態預覽';
+ document.querySelector('.controls-hint').textContent='此瀏覽器無法初始化 WebGL 2 · 使用靜態渲染預覽';
+ document.querySelector('.topmeta .led').nextElementSibling.textContent='STATIC PREVIEW';
+ for(const id of ['play','restart','timeline','labels','shell','quality','zoom-in','zoom-out'])$(id).disabled=true;
+ document.querySelector('.helper').textContent='即時動畫需啟用 WebGL 2；此處呈現同一模型的離線渲染。';
+ function choose(name){fallback.src=name==='task'?'./preview-close.jpg':'./preview.jpg';document.querySelectorAll('[data-camera]').forEach(b=>{let on=b.dataset.camera===name;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on))})}
+ document.querySelectorAll('[data-camera]').forEach(b=>{if(['hero','task'].includes(b.dataset.camera))b.addEventListener('click',()=>choose(b.dataset.camera));else b.disabled=true});$('reset').addEventListener('click',()=>choose('hero'));
+}
 bind();
-try{init()}catch(e){console.error(e);$('loading').classList.add('error');$('loading').querySelector('strong').textContent='無法開啟 3D 場景';$('loading').querySelector('span').textContent='請使用支援 WebGL 2 的新版瀏覽器，或重新整理。';}
+try{init()}catch(e){console.error(e);staticPreview(e);}

@@ -5,3 +5,11 @@
 :fullscreen.viewport{width:100vw;height:100dvh}.viewport.fake-full{position:fixed;inset:0;z-index:50;width:100vw;height:100dvh}
 @media(max-width:1000px){.workspace{grid-template-columns:minmax(0,1fr) 270px}.view-intro{left:15px;top:18px}h1{font-size:23px}.viewbadge{right:12px;top:15px}.controls-hint{display:none}.bottom-overlay{justify-content:center}.camera-tools{bottom:63px}.camera-tools button{padding:9px 11px}.section{padding:15px 15px}.inspect-head{padding:20px 15px}}
 @media(max-width:700px){.bar{height:58px;padding:0 11px;gap:8px}.brand{min-width:0;gap:7px}.logo{width:32px;height:32px}.brand b{font-size:17px}.brand small{font-size:7px;letter-spacing:.5px}.bar nav{gap:10px;font-size:11px}.topmeta{display:none}.workspace{height:auto;min-height:0;display:flex;flex-direction:column;gap:1px}.viewport{height:66dvh;min-height:340px;max-height:680px;flex-shrink:0}.view-intro{left:12px;top:13px}.view-intro .eyebrow{font-size:8px;letter-spacing:.8px}h1{font-size:19px}.view-intro p{font-size:10px}.viewbadge{top:10px;right:7px;font-size:8px;padding:5px 6px}.viewbadge .led{width:5px;height:5px}.tools{right:7px}.tools button{width:32px;height:32px;font-size:18px}.camera-tools{bottom:53px;width:calc(100% - 18px);justify-content:space-between}.camera-tools button{flex:1;padding:8px 4px;font-size:10px}.bottom-overlay{bottom:8px;left:7px;right:7px}.render-options{font-size:10px;gap:9px;padding:7px 9px}.inspector{overflow:visible}.inspect-head{padding:16px}.specs dl{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.steps{display:grid;grid-template-columns:1fr 1fr}.steps>div{padding:7px 3px;grid-template-columns:23px 1fr 5px;gap:4px}.steps small{font-size:9px}.section{padding:15px 16px}.inspect-footer{padding:12px 16px}}
+
+/* Offline ray-traced preview uses the same geometry and material maps. */
+.static-preview{width:100%;height:100%;object-fit:contain;display:block;background:#26343d}
+.static-mode .view-intro{filter:drop-shadow(0 2px 6px #000);text-shadow:0 2px 9px #000}
+.static-mode .render-options{display:none}
+.static-mode .bottom-overlay{justify-content:center}
+button:disabled,input:disabled{opacity:.38;cursor:not-allowed}
+.static-mode .controls-hint{background:#101a20da;padding:7px 10px;border-radius:6px;color:#cbd6d9}
