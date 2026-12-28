@@ -6,9 +6,9 @@ const mount=$('canvas-mount'), wrap=$('canvas-wrap'), markerLayer=$('markers');
 let data, renderer, camera, controls, scene, model, labelElements=[], dimensionGroup, selected=null, isolated=false, currentView='overview', dirty=true;
 const zoneGroups=new Map(), zonesById=new Map(), dimensionLabels=[];
 const focusBox=new THREE.Group();
-let targetSpan=46, aspect=1, mouseStart=null, ready=false;
+let targetSpan=42, aspect=1, mouseStart=null, ready=false;
 const views={
-  overview:{name:'全場鳥瞰',pos:[52,66,71],target:[0,.3,0],span:47,width:65},
+  overview:{name:'全場鳥瞰',pos:[52,66,71],target:[0,.3,0],span:42,width:65},
   top:{name:'正交俯視',pos:[0,75,.0001],target:[0,0,0],span:34,width:55},
   work:{name:'採集工站近景',pos:[-3,10,11],target:[-12,1,-1.2],span:13.5,width:19},
   entry:{name:'接待及公共通道',pos:[12,14,26],target:[1.25,1,8],span:17,width:23}
@@ -53,7 +53,7 @@ function updateFrustum(){
 }
 function setView(preset,clear=true){
   if(!ready)return;if(clear)clearSelection(false);
-  const v=views[preset];currentView=preset;camera.position.set(...v.pos);controls.target.set(...v.target);camera.zoom=1;targetSpan=v.span;minWidth=v.width;updateFrustum();controls.update();
+  const v=views[preset];currentView=preset;controls.enableDamping=false;controls.update();camera.position.set(...v.pos);controls.target.set(...v.target);camera.zoom=1;targetSpan=v.span;minWidth=v.width;updateFrustum();controls.update();controls.enableDamping=true;
   $('view-current').textContent=v.name;document.querySelectorAll('.view-btn').forEach(el=>{let a=el.dataset.view===preset;el.classList.toggle('active',a);el.setAttribute('aria-pressed',String(a))});dirty=true;
 }
 function geometryFrom(d){
@@ -121,7 +121,7 @@ function selectZone(id,focus){
     const x=(x0+x1)/2,zz=-(y0+y1)/2, w=x1-x0,d=y1-y0;
     let span=Math.max(8,Math.hypot(w,d)*.91);
     if(id==='09'){span=30}
-    controls.target.set(x,.45,zz);camera.position.set(x+22,29,zz+30);camera.zoom=1;targetSpan=span;minWidth=span*1.16;updateFrustum();controls.update();currentView='focus';
+    controls.enableDamping=false;controls.update();controls.target.set(x,.45,zz);camera.position.set(x+22,29,zz+30);camera.zoom=1;targetSpan=span;minWidth=span*1.16;updateFrustum();controls.update();controls.enableDamping=true;currentView='focus';
     document.querySelectorAll('.view-btn').forEach(el=>{el.classList.remove('active');el.setAttribute('aria-pressed','false')});$('view-current').textContent=z.title;
   }
   dirty=true;

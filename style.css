@@ -19,3 +19,17 @@
 @media(max-width:360px){.zone-list{grid-template-columns:1fr}.brand-subtitle{display:none}.view-btn{font-size:10px}}
 
 .marker[hidden],.dim-label[hidden],.selected-card[hidden]{display:none!important}
+@media(min-width:761px){
+  .overview{padding:17px 17px 13px}
+  .overview h1{font-size:23px;margin:9px 0 12px}
+  .area-figure strong{font-size:39px}
+  .subline{margin:6px 0 13px}
+  .stat-grid>div{padding:8px 6px}
+  .zone-section{padding:12px 11px 8px}
+  .section-title{margin-bottom:5px}
+  .zone-list{gap:2px}
+  .zone-row{padding:5px 7px;min-height:40px}
+  .zone-en{font-size:9px;margin-top:1px}
+  .zone-key{width:27px;height:27px}
+  .sidebar-footer{padding:8px 17px}
+}
