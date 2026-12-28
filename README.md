@@ -34,3 +34,9 @@ The gross zoning rectangles have been checked to total 1,500 m². The model is a
 ## Third-party license
 
 Three.js r169 and OrbitControls: MIT, © 2010–2024 Three.js Authors. See `vendor/THREE-LICENSE.txt`.
+
+## Showcase — Cell 01
+
+Online: https://ddronion.github.io/pAI/showcase/
+
+A detailed 6 × 6 metre dual-arm data-acquisition workstation. This original procedural Three.js scene uses PBR materials, generated base-color/normal textures, environment reflections, shadow maps, detailed aluminum T-slot profiles, articulated robot housings, four RGB-D sensors, industrial signage, and an edge-compute cabinet. The 12-second visual folding sequence uses analytic two-link IK and scored-cardboard hinge animation; it is an illustrative demonstration, not collision-checked robot control or validated physics. Preset cameras, timeline scrubbing, labels, shell visibility, quality control, and full screen are available. Static meshes are batched by material; moving robot subassemblies retain their individual transforms.

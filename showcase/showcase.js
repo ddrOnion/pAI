@@ -1,0 +1,489 @@
+import * as T from 'three';
+import {OrbitControls} from '../vendor/OrbitControls.js';
+
+// All dimensions are metres. Original industrial concept, not vendor machine CAD.
+const $=id=>document.getElementById(id);
+const host=$('canvas'),viewport=$('viewport');
+let scene,renderer,camera,controls,root,architecture,robotA,robotB,fold,foldL,foldR,fixture,step=0,playing=false,cycle=0,dirty=true,ready=false,currentCamera='hero';
+let lastTime=0,highQuality=true,frameCount=0,lastFps=0,hotspots=[];
+const clock=new T.Clock(),DURATION=12;
+const Y=new T.Vector3(0,1,0),Z=new T.Vector3(0,0,1);
+const UP=new T.Vector3(0,1,0);
+const v=(x,y,z)=>new T.Vector3(x,y,z);
+let seed=1827;
+function rand(){seed=(1664525*seed+1013904223)>>>0;return seed/4294967296}
+const clamp=T.MathUtils.clamp;
+const lerp=T.MathUtils.lerp;
+const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
+function seg(t,a,b){return smooth((t-a)/(b-a))}
+const cache=new Map();
+let MAT={};
+function std(name,color,metalness,roughness,extra={}){const m=new T.MeshStandardMaterial({name,color,metalness,roughness,...extra});return m}
+function phys(name,color,metalness,roughness,extra={}){return new T.MeshPhysicalMaterial({name,color,metalness,roughness,...extra})}
+function canvas(w,h=w){let c=document.createElement('canvas');c.width=w;c.height=h;return c}
+function tex(c,color=true,repeatX=1,repeatY=1){let t=new T.CanvasTexture(c);if(color)t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(repeatX,repeatY);t.anisotropy=8;return t}
+function noiseMaps(kind,w=384){
+ const c=canvas(w),ct=c.getContext('2d'),im=ct.createImageData(w,w),heights=new Float32Array(w*w);
+ const cfg={concrete:{base:[93,103,107],amp:18,grain:13},steel:{base:[153,162,163],amp:14,grain:9},card:{base:[162,119,73],amp:12,grain:14},paint:{base:[229,231,226],amp:3,grain:5},rubber:{base:[52,57,59],amp:5,grain:7}}[kind];
+ for(let y=0;y<w;y++)for(let x=0;x<w;x++){
+  const j=y*w+x,k=j*4;
+  const low=Math.sin(x*.026+Math.sin(y*.031)*2)*Math.cos(y*.037+Math.sin(x*.013));
+  const fine=kind==='steel'?Math.sin(y*1.78+x*.006)*.65:kind==='card'?Math.sin(x*1.27+y*.045)*.38:0;
+  let n=low*cfg.amp+(rand()-.5)*cfg.grain+fine*cfg.grain;
+  heights[j]=n/30;
+  for(let q=0;q<3;q++)im.data[k+q]=clamp(cfg.base[q]+n,0,255);
+  im.data[k+3]=255;
+ }
+ ct.putImageData(im,0,0);
+ if(kind==='concrete'){
+   for(let i=0;i<140;i++){let x=rand()*w,y=rand()*w,r=rand()*15+1;ct.fillStyle='rgba(12,23,26,'+(rand()*.06)+')';ct.beginPath();ct.ellipse(x,y,r,r*.45,rand()*Math.PI,0,Math.PI*2);ct.fill()}
+   for(let i=0;i<170;i++){let x=rand()*w,y=rand()*w;ct.strokeStyle='rgba(240,244,237,.065)';ct.lineWidth=.6;ct.beginPath();ct.moveTo(x,y);ct.lineTo(x+rand()*19,y+rand()*8);ct.stroke()}
+ }else if(kind==='card'){
+   for(let i=0;i<550;i++){let x=rand()*w,y=rand()*w;ct.strokeStyle=rand()>.5?'rgba(241,209,151,.11)':'rgba(67,39,21,.13)';ct.lineWidth=.55;ct.beginPath();ct.moveTo(x,y);ct.lineTo(x+(rand()-.5)*14,y+rand()*2);ct.stroke()}
+ }else if(kind==='steel'){
+   for(let i=0;i<230;i++){let y=rand()*w,x=rand()*w;ct.strokeStyle=rand()>.5?'rgba(255,255,255,.10)':'rgba(17,25,28,.15)';ct.lineWidth=.5;ct.beginPath();ct.moveTo(x,y);ct.lineTo(x+rand()*95,y);ct.stroke()}
+ }
+ const nc=canvas(w),nctx=nc.getContext('2d'),ni=nctx.createImageData(w,w);
+ for(let y=0;y<w;y++)for(let x=0;x<w;x++){
+  const j=y*w+x,k=j*4;let dx=heights[y*w+(x+1)%w]-heights[y*w+(x+w-1)%w],dy=heights[((y+1)%w)*w+x]-heights[((y+w-1)%w)*w+x];
+  const nn=v(-dx*.30,-dy*.30,1).normalize();ni.data[k]=nn.x*127.5+127.5;ni.data[k+1]=nn.y*127.5+127.5;ni.data[k+2]=nn.z*127.5+127.5;ni.data[k+3]=255;
+ }nctx.putImageData(ni,0,0);return [tex(c),tex(nc,false)];
+}
+function materials(){
+ const [fc,fn]=noiseMaps('concrete'),[sc,sn]=noiseMaps('steel'),[cc,cn]=noiseMaps('card'),[pc,pn]=noiseMaps('paint'),[rc,rn]=noiseMaps('rubber');
+ fc.repeat.set(4,4);fn.repeat.set(4,4);sc.repeat.set(2,2);sn.repeat.set(2,2);
+ MAT.floor=phys('Epoxy coated industrial concrete',0xffffff,.02,.7,{map:fc,normalMap:fn,normalScale:new T.Vector2(.27,.27),clearcoat:.18,clearcoatRoughness:.55});
+ MAT.steel=phys('Brushed anodized aluminium',0xffffff,.76,.34,{map:sc,normalMap:sn,normalScale:new T.Vector2(.17,.12),anisotropy:.40});
+ MAT.alu=phys('Anodized T-slot extrusions',0xbec8cb,.83,.28,{anisotropy:.32});
+ MAT.chrome=phys('Machined stainless tool',0xcad4d5,1,.2);
+ MAT.white=phys('Powder-coated ceramic robot shell',0xffffff,.20,.32,{map:pc,normalMap:pn,normalScale:new T.Vector2(.11,.11),clearcoat:.46,clearcoatRoughness:.22});
+ MAT.black=phys('Molded black polymer',0x263137,.18,.42,{map:rc,normalMap:rn,normalScale:new T.Vector2(.21,.21)});
+ MAT.rubber=std('Cable and grip rubber',0x10181c,.03,.80);
+ MAT.navy=phys('Graphite equipment cabinet',0x243944,.46,.41,{clearcoat:.12});
+ MAT.dark=std('Fixture gunmetal',0x34434d,.52,.39);
+ MAT.slot=std('Rail channel',0x243039,.55,.52);
+ MAT.teal=phys('RobotGym teal lacquer',0x137b80,.39,.33,{clearcoat:.35});
+ MAT.orange=std('Safety amber powder coat',0xd9952e,.2,.38);
+ MAT.red=phys('Emergency stop red',0xc92e2f,.2,.32,{clearcoat:.4});
+ MAT.yellow=std('Floor safety yellow',0xe8ad3f,.04,.58);
+ MAT.paper=std('Kraft board',0xffffff,.02,.88,{map:cc,normalMap:cn,normalScale:new T.Vector2(.17,.17)});
+ MAT.edge=std('Cardboard corrugation',0x946842,.0,.89);
+ MAT.foam=std('Anti-slip fixture',0x35434a,.0,.82);
+ MAT.concrete=std('Architectural grey concrete',0x65777f,.02,.84,{map:fc});
+ MAT.wall=std('Modular insulated panel',0x9ca9aa,.12,.52);
+ MAT.glass=phys('Inspection glazing',0x72a8b0,.0,.12,{transparent:true,opacity:.21,depthWrite:false,side:T.DoubleSide,clearcoat:1});
+ MAT.lens=phys('Optical glass',0x0c2534,.58,.12,{clearcoat:1,clearcoatRoughness:.07});
+ MAT.light=std('Linear LED diffuser',0xd9f8f7,.0,.32,{emissive:0xc5ebff,emissiveIntensity:2.6});
+ MAT.green=std('Status LED',0x69f0b6,.15,.37,{emissive:0x3ae29c,emissiveIntensity:2});
+ MAT.blueLed=std('Sensor LED',0x6ac6ee,.12,.36,{emissive:0x1d9bec,emissiveIntensity:1.8});
+ MAT.blackText=std('Printed dark label',0x15262c,.04,.8);
+ MAT.whiteText=std('Printed marking',0xdce6e4,.02,.65);
+}
+function geobox(w,h,d,b=0){
+ const k=[w,h,d,b].map(n=>n.toFixed(4)).join('/');
+ if(cache.has(k))return cache.get(k);
+ let g;if(!b)g=new T.BoxGeometry(w,h,d);else{
+  b=Math.min(b,w*.22,h*.22,d*.22);const ww=w/2-b,hh=h/2-b;
+  const s=new T.Shape();s.moveTo(-ww,-hh);s.lineTo(ww,-hh);s.lineTo(ww,hh);s.lineTo(-ww,hh);s.closePath();
+  g=new T.ExtrudeGeometry(s,{depth:d-2*b,steps:1,bevelEnabled:true,bevelSize:b,bevelThickness:b,bevelSegments:2,curveSegments:2});g.translate(0,0,-d*.5+b);
+ }
+ cache.set(k,g);return g;
+}
+function mesh(name,geo,mat,parent,x=0,y=0,z=0,shadow=true){let m=new T.Mesh(geo,mat);m.name=name;m.position.set(x,y,z);m.castShadow=shadow;m.receiveShadow=true;parent.add(m);return m}
+function box(name,parent,x,y,z,w,h,d,mat,b=0,shadow=true){return mesh(name,geobox(w,h,d,b),mat,parent,x,y,z,shadow)}
+function cylinder(name,parent,x,y,z,r,h,mat,rt=r,n=32){let key=['c',rt,r,h,n].join('/'),g=cache.get(key);if(!g){g=new T.CylinderGeometry(rt,r,h,n);cache.set(key,g)}return mesh(name,g,mat,parent,x,y,z)}
+function torus(name,parent,x,y,z,r,t,mat){let k=['t',r,t].join('/'),g=cache.get(k);if(!g){g=new T.TorusGeometry(r,t,8,40);cache.set(k,g)}return mesh(name,g,mat,parent,x,y,z)}
+function sphere(name,parent,x,y,z,r,mat){const k='s'+r;let g=cache.get(k);if(!g){g=new T.SphereGeometry(r,20,14);cache.set(k,g)}return mesh(name,g,mat,parent,x,y,z)}
+function group(name,parent,x=0,y=0,z=0){let g=new T.Group();g.name=name;g.position.set(x,y,z);parent.add(g);return g}
+function rod(name,parent,a,b,r,material,topR=r,n=18){let A=v(...a),B=v(...b),d=B.clone().sub(A);let o=cylinder(name,parent,0,0,0,r,d.length(),material,topR,n);o.position.copy(A.add(B).multiplyScalar(.5));o.quaternion.setFromUnitVectors(Y,d.normalize());return o}
+function tube(name,parent,points,r,mat){let curve=new T.CatmullRomCurve3(points.map(p=>v(...p)));return mesh(name,new T.TubeGeometry(curve,Math.max(12,points.length*7),r,8,false),mat,parent)}
+function label(name,parent,body,x,y,z,w,h,opts={}){
+ const c=canvas(1024,Math.max(96,Math.floor(1024*h/w))),ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);
+ if(opts.bg){ctx.fillStyle=opts.bg;ctx.fillRect(0,0,c.width,c.height)}
+ ctx.fillStyle=opts.color||'#e0ebe8';ctx.textAlign=opts.align||'center';ctx.textBaseline='middle';ctx.font='bold '+Math.round(c.height*(opts.size||.55))+'px Arial,sans-serif';ctx.fillText(body,opts.align==='left'?45:c.width/2,c.height*.52,c.width-45);
+ const texture=tex(c),mat=new T.MeshBasicMaterial({map:texture,transparent:true,side:T.DoubleSide,depthWrite:false});const p=mesh(name,new T.PlaneGeometry(w,h),mat,parent,x,y,z,false);return p;
+}
+function bolt(parent,x,y,z,r=.014,mat=MAT.chrome,axis='y'){
+ const b=cylinder('Hex socket fastener',parent,x,y,z,r,.010,mat,r,6);if(axis==='z')b.rotation.x=Math.PI/2;else if(axis==='x')b.rotation.z=Math.PI/2;
+ const head=cylinder('Dark bolt socket',parent,x,y+.0055,z,r*.43,.0025,MAT.black,r*.43,6);if(axis==='z'){head.position.set(x,y,z+.0055);head.rotation.x=Math.PI/2;}else if(axis==='x'){head.position.set(x+.0055,y,z);head.rotation.z=Math.PI/2;}return b;
+}
+function profile(name,parent,a,b,t=.075){
+ const A=v(...a),B=v(...b),d=B.clone().sub(A);const g=group(name,parent);g.position.copy(A.add(B).multiplyScalar(.5));g.quaternion.setFromUnitVectors(Y,d.clone().normalize());const l=d.length();
+ box('Anodized profile',g,0,0,0,t,l,t,MAT.alu,.002);
+ for(let axis of ['x','z'])for(let sign of [-1,1]){if(axis==='x')box('T-slot groove',g,sign*(t*.5+.0008),0,0,.002,l-.015,t*.18,MAT.slot,0,false);else box('T-slot groove',g,0,0,sign*(t*.5+.0008),t*.18,l-.015,.002,MAT.slot,0,false)}
+ return g;
+}
+function floorSign(parent,x,z,w,d,body,bg,fg){
+ const p=label(body,parent,body,x,.012,z,w,d,{bg,color:fg,size:.49});p.rotation.x=-Math.PI/2;return p;
+}
+function marking(parent,x,z,w,d,color=MAT.yellow){return box('Floor safety marking',parent,x,.006,z,w,.009,d,color,0,false)}
+function LEDbar(parent,x,y,z,length=1,rotate=0){let g=group('Linear industrial luminaire',parent,x,y,z);g.rotation.z=rotate;box('Light housing',g,0,0,0,length,.066,.115,MAT.navy,.008);box('Emissive diffuser',g,0,-.035,0,length-.05,.009,.083,MAT.light,.003,false);for(let dx of [-length*.43,length*.43])box('Suspension bracket',g,dx,.05,0,.045,.06,.09,MAT.steel,.004);return g}
+function floorDecal(parent,x,z,w,d,opacity=.38){
+ const c=canvas(128),ct=c.getContext('2d'),grad=ct.createRadialGradient(64,64,4,64,64,64);grad.addColorStop(0,'rgba(5,13,17,.80)');grad.addColorStop(.45,'rgba(5,13,17,.42)');grad.addColorStop(1,'rgba(5,13,17,0)');ct.fillStyle=grad;ct.fillRect(0,0,128,128);let m=new T.MeshBasicMaterial({map:tex(c),transparent:true,opacity,depthWrite:false});let o=mesh('Contact shadow',new T.PlaneGeometry(w,d),m,parent,x,.013,z,false);o.rotation.x=-Math.PI/2;return o;
+}
+function buildArchitecture(){
+ box('6 x 6 m facility slab',root,0,-.13,0,6,.26,6,MAT.floor,.025);
+ for(let x of [-2,0,2]){box('Floor expansion joint',root,x,.001,0,.006,.003,5.96,MAT.rubber,0,false)}
+ for(let z of [-2,0,2])box('Floor expansion joint',root,0,.001,z,5.96,.003,.006,MAT.rubber,0,false);
+ for(let x of [-2.50,2.50])marking(root,x,0,.055,4.65);
+ for(let z of [-2.31,2.31])marking(root,0,z,5.0,.055);
+ for(let x=-2.36;x<2.4;x+=.34)marking(root,x,2.24,.17,.085,MAT.yellow);
+ floorSign(root,0,2.56,2.0,.28,'CELL 01  ·  ROBOTGYM','#293d47','#e2c277');
+ floorSign(root,-1.65,1.83,1.05,.21,'WORK AREA','#d79e3a','#172a33');
+ architecture=group('Industrial workshop envelope',root);
+ box('Back acoustic / concrete wall',architecture,0,1.54,-2.97,6,3.08,.13,MAT.wall,.008);
+ box('Back skirting',architecture,0,.10,-2.88,6,.20,.07,MAT.dark,.006);
+ for(let x of [-2.8,-1.4,0,1.4,2.8]){box('Panel seam',architecture,x,1.52,-2.891,.012,2.87,.012,MAT.dark,0,false)}
+ // Left cutaway wall with a proper inspection window.
+ box('Lower side wall',architecture,-2.96,.50,-.57,.14,1.0,4.6,MAT.concrete,.008);
+ box('Upper side header',architecture,-2.96,2.93,-.57,.14,.27,4.6,MAT.wall,.012);
+ for(let z of [-2.83,-1.35,.12,1.70])box('Side structural mullion',architecture,-2.96,1.9,z,.15,1.85,.10,MAT.navy,.006);
+ const window=box('Observation glazing',architecture,-2.96,1.92,-.57,.028,1.6,4.45,MAT.glass,0,false);window.castShadow=false;
+ for(let x of [-2.82,2.82]){box('Back structural column',architecture,x,1.57,-2.78,.22,3.14,.18,MAT.dark,.006);for(let z of [-2.65])box('Column shoe',architecture,x,.035,z,.40,.07,.32,MAT.steel,.008)}
+ box('Overhead cable tray',architecture,0,2.90,-2.74,5.6,.11,.26,MAT.dark,.004);
+ for(let i=0;i<23;i++)box('Cable tray slat',architecture,-2.7+i*.24,2.966,-2.74,.035,.022,.28,MAT.steel,0,false);
+ for(let c=0;c<3;c++)tube('Facility harness',architecture,[[-2.65,2.98,-2.70+c*.048],[-.8,2.98,-2.70+c*.048],[.9,2.98,-2.70+c*.048],[2.53,2.98,-2.70+c*.048],[2.67,2.80,-2.70+c*.048]],.014,MAT.rubber);
+ // Brand plate and warning signage.
+ box('Facility title plate',architecture,0,2.40,-2.862,2.62,.40,.04,MAT.navy,.008);
+ label('ROBOTGYM sign',architecture,'ROBOTGYM  /  PHYSICAL AI',0,2.45,-2.839,2.49,.19,{color:'#f1f4f2',size:.57});
+ label('Cell label',architecture,'DATA ACQUISITION  ·  CELL 01',0,2.30,-2.839,2.42,.092,{color:'#85ccc7',size:.55});
+ box('Warning placard',architecture,2.18,2.40,-2.85,.57,.29,.035,MAT.yellow,.008);label('Warning label',architecture,'ROBOT IN MOTION',2.18,2.40,-2.827,.53,.22,{color:'#23323a',size:.30});
+ // Cable access, emergency shutdown and wall vents.
+ box('Main breaker enclosure',architecture,2.15,1.15,-2.74,.66,.93,.22,MAT.navy,.025);
+ box('Breaker door',architecture,2.15,1.15,-2.608,.61,.89,.046,MAT.steel,.01);box('Door handle',architecture,2.38,1.15,-2.58,.045,.16,.05,MAT.black,.007);
+ label('AC power',architecture,'POWER DISTRIBUTION',2.15,1.42,-2.58,.54,.11,{bg:'#22313a',color:'#d2dadb',size:.34});
+ for(let i=0;i<6;i++)box('Vent slot',architecture,2.15,.84+i*.036,-2.58,.39,.013,.013,MAT.dark,0,false);
+ box('E-stop housing',architecture,-2.14,1.39,-2.78,.22,.25,.13,MAT.yellow,.012);
+ let stop=cylinder('Emergency stop',architecture,-2.14,1.41,-2.68,.065,.053,MAT.red,.080,32);stop.rotation.x=Math.PI/2;
+ label('Emergency stop text',architecture,'E-STOP',-2.14,1.25,-2.704,.22,.08,{color:'#1e262a',size:.55});
+ LEDbar(architecture,0,2.79,-2.25,2.85);
+ LEDbar(architecture,0,2.79,-.65,2.85);
+}
+function bench(){
+ const bench=group('Industrial modular workbench',root,0,0,-.37);
+ const W=3.36,D=1.48,Y0=.95;
+ floorDecal(root,0,-.37,3.9,2.05,.72);
+ for(let x of [-1.52,1.52])for(let z of [-.61,.61]){
+  profile('Workbench leg',bench,[x,.07,z],[x,.91,z],.086);
+  box('Adjustable foot pad',bench,x,.035,z,.19,.07,.19,MAT.dark,.014);
+  cylinder('Leveling screw',bench,x,.085,z,.032,.12,MAT.chrome);
+  for(let xoff of [-.054,.054])for(let zoff of [-.054,.054])bolt(bench,x+xoff,.074,z+zoff,.015);
+ }
+ for(let z of [-.61,.61]){profile('Lengthwise frame',bench,[-1.52,.82,z],[1.52,.82,z],.07);profile('Lower structural member',bench,[-1.52,.26,z],[1.52,.26,z],.07)}
+ for(let x of [-1.52,1.52]){profile('Cross frame',bench,[x,.82,-.61],[x,.82,.61],.07);profile('Lower cross frame',bench,[x,.26,-.61],[x,.26,.61],.07)}
+ box('Lower cable and utility shelf',bench,0,.33,-.05,2.96,.035,1.1,MAT.dark,.009);
+ box('Precision worktop',bench,0,Y0,-.02,W,.092,D,MAT.steel,.014);
+ box('Black tool surface coating',bench,0,Y0+.051,-.02,W-.06,.018,D-.06,MAT.foam,.004);
+ // Surface grid and rows of threaded holes in the top plate.
+ box('Calibration tooling plate',bench,0,1.024,.18,1.28,.045,.78,MAT.steel,.009);
+ for(let i=0;i<10;i++)for(let j=0;j<5;j++){
+  const x=-.54+i*.12,z=-.10+j*.14;
+  cylinder('Fixture threaded insert',bench,x,1.048,z,.009,.0025,MAT.black,.009,12);
+  if((i===0||i===9)&&(j===0||j===4))bolt(bench,x,1.052,z,.012,MAT.chrome);
+ }
+ for(let x of [-1.54,1.54])for(let z of [-.62,.62])bolt(bench,x,1.015,z,.018,MAT.alu);
+ box('Front edge branding rail',bench,0,.912,.74,3.2,.105,.038,MAT.navy,.005);
+ label('Workbench logo',bench,'ROBOTGYM    ·    DUAL ARM DATA CELL',0,.916,.762,2.0,.074,{size:.47,color:'#c8e6e5'});
+ // Control enclosures and cable management.
+ for(let x of [-1.03,1.03]){
+   box('Servo drive cabinet',bench,x,.52,-.29,.53,.44,.56,MAT.navy,.028);box('Cabinet door',bench,x,.53,.002,.47,.38,.029,MAT.dark,.008);
+   for(let j=0;j<10;j++)box('Drive ventilation',bench,x,.42+j*.028,.020,.34,.009,.013,MAT.black,0,false);
+   cylinder('Controller status',bench,x-.16,.677,.025,.015,.015,MAT.green).rotation.x=Math.PI/2;
+   tube('Power cable',bench,[[x,.49,-.56],[x,.58,-.68],[x,.87,-.62],[x,1.01,-.34]],.022,MAT.rubber);
+ }
+ // Integrated e-stop, duty indication.
+ box('E-stop panel',bench,1.40,.87,.768,.23,.13,.075,MAT.yellow,.007);
+ const est=cylinder('Mushroom emergency stop',bench,1.40,.87,.823,.051,.055,MAT.red,.068,32);est.rotation.x=Math.PI/2;
+ const p=cylinder('Cycle status button',bench,1.22,.87,.809,.023,.022,MAT.green);p.rotation.x=Math.PI/2;
+ return bench;
+}
+function lensCamera(name,parent,x,y,z,target){
+ const g=group(name,parent,x,y,z);g.quaternion.setFromUnitVectors(Z,v(...target).sub(v(x,y,z)).normalize());
+ box('Depth sensor aluminium unibody',g,0,0,0,.25,.074,.075,MAT.navy,.012);
+ box('Optical front plate',g,0,0,.043,.237,.065,.020,MAT.black,.007);
+ for(let dx of [-.082,0,.082]){let shell=cylinder('Optical barrel',g,dx,0,.059,.026,.025,MAT.chrome,.026,24);shell.rotation.x=Math.PI/2;let len=cylinder('Coated depth optic',g,dx,0,.075,.019,.012,MAT.lens,.019,24);len.rotation.x=Math.PI/2;let ring=torus('Lens retaining ring',g,dx,0,.082,.021,.003,MAT.black);if(dx===0)len.material=MAT.lens}
+ cylinder('Camera power LED',g,.109,.022,.058,.006,.008,MAT.blueLed).rotation.x=Math.PI/2;
+ for(let dx of [-.109,.109])for(let yy of [-.021,.021])bolt(g,dx,yy,.055,.005,MAT.chrome,'z');
+ label('Sensor serial',g,'RGB-D',0,-.026,.057,.07,.016,{size:.5,color:'#b6d4dd'});
+ return g;
+}
+function gantry(){
+ const G=group('Multi-view capture gantry',root);
+ const xL=-1.86,xR=1.86,zB=-1.17,zF=.52,H=2.63;
+ for(let x of [xL,xR])for(let z of [zB,zF]){
+   profile('Sensor gantry vertical',G,[x,.06,z],[x,H,z],.083);
+   box('Gantry floor plate',G,x,.023,z,.23,.046,.23,MAT.steel,.012);for(let dx of [-.07,.07])for(let dz of [-.07,.07])bolt(G,x+dx,.052,z+dz,.014);
+   box('Upper gusset',G,x,H-.14,z,.115,.26,.10,MAT.dark,.008);
+   for(let y of [H-.22,H-.1])bolt(G,x+.001,y,z+.054,.013,MAT.chrome,'z');
+ }
+ for(let z of [zB,zF])profile('Long capture rail',G,[xL,H,z],[xR,H,z],.085);
+ for(let x of [xL,xR])profile('Cross capture rail',G,[x,H,zB],[x,H,zF],.085);
+ for(let z of [-.37])profile('Central sensor rail',G,[xL,H,z],[xR,H,z],.065);
+ const cams=[[-1.22,2.51,-.38],[1.22,2.51,-.38],[-.66,2.51,.48],[.66,2.51,-1.13]];
+ for(let i=0;i<cams.length;i++){
+   const [x,y,z]=cams[i];box('Sensor mounting cradle',G,x,y+.07,z,.15,.12,.12,MAT.steel,.007);lensCamera('RGB-D camera '+(i+1),G,x,y,z,[0,1.08,-.1]);
+   tube('Sensor synchronization harness',G,[[x,y+.035,z],[x,y+.12,z],[x,H+.055,z],[x*.40,H+.055,z],[0,H+.055,-.37],[1.84,H+.055,-.37],[1.84,H+.055,-1.17],[1.84,2.39,-1.17],[1.84,1.05,-1.17]],.010,MAT.rubber);
+ }
+ LEDbar(G,0,H-.077,zB+.20,2.25);
+ // Top cable trunk and metal tags.
+ box('Gantry wire rail',G,0,H+.07,-.38,3.54,.045,.095,MAT.dark,.006);
+ for(let x=-1.65;x<1.7;x+=.22)box('Cable guide',G,x,H+.098,-.38,.032,.031,.13,MAT.rubber,.003);
+ box('Station header panel',G,0,H+.005,.591,1.04,.20,.035,MAT.navy,.007);label('Header sign',G,'CELL 01   /   RGB-D SYNC',0,H+.006,.614,1.0,.14,{color:'#dcf1ef',size:.43});
+}
+function screenTexture(){
+ const c=canvas(960,540),ctx=c.getContext('2d');
+ ctx.fillStyle='#071d27';ctx.fillRect(0,0,960,540);ctx.fillStyle='#112e3b';ctx.fillRect(16,16,928,75);
+ ctx.font='bold 30px Arial';ctx.fillStyle='#b8e9e0';ctx.fillText('ROBOTGYM | CELL 01',35,65);ctx.font='bold 20px Arial';ctx.fillStyle='#69d9b0';ctx.fillText('● DATA SYNC',722,62);
+ const panels=[[20,111,448,240,'CAMERA 01 / RGB'],[484,111,455,240,'CAMERA 02 / DEPTH']];
+ panels.forEach(([x,y,w,h,n],i)=>{ctx.fillStyle='#142f3c';ctx.fillRect(x,y,w,h);ctx.fillStyle='#7d99aa';ctx.font='17px Arial';ctx.fillText(n,x+13,y+25);ctx.strokeStyle='#456775';ctx.lineWidth=2;for(let k=0;k<8;k++){ctx.beginPath();ctx.moveTo(x+12+k*(w-24)/7,y+49);ctx.lineTo(x+12+k*(w-24)/7,y+h-10);ctx.stroke()}for(let k=0;k<5;k++){ctx.beginPath();ctx.moveTo(x+12,y+49+k*(h-62)/4);ctx.lineTo(x+w-12,y+49+k*(h-62)/4);ctx.stroke()}ctx.strokeStyle=i?'#e8c275':'#5ddac1';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(x+w*.15,y+h*.75);ctx.lineTo(x+w*.33,y+h*.40);ctx.lineTo(x+w*.61,y+h*.62);ctx.lineTo(x+w*.82,y+h*.38);ctx.stroke();ctx.strokeRect(x+w*.30,y+h*.44,w*.38,h*.30);});
+ for(let i=0;i<3;i++){ctx.fillStyle='#102d3a';ctx.fillRect(20+i*312,367,290,148);ctx.fillStyle='#83a0ad';ctx.font='18px Arial';ctx.fillText(['ROBOT A','ROBOT B','SENSOR SYNC'][i],35+i*312,400);ctx.fillStyle='#77dfbc';ctx.font='bold 27px Arial';ctx.fillText(['READY','READY','LOCKED'][i],35+i*312,440);ctx.strokeStyle='#41707d';ctx.lineWidth=3;ctx.beginPath();for(let k=0;k<27;k++){let x=35+i*312+k*9,y=482+Math.sin(k*.65+i*2)*9+Math.cos(k*.23)*5;if(k===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.stroke()}
+ return tex(c)
+}
+function monitor(parent,x,y,z,rot=0){
+ const g=group('HMI data acquisition display',parent,x,y,z);g.rotation.y=rot;
+ box('HMI casing',g,0,0,0,.66,.405,.055,MAT.navy,.016);
+ box('HMI protective bezel',g,0,0,.032,.633,.378,.018,MAT.black,.010);
+ const tm=screenTexture(),m=new T.MeshStandardMaterial({map:tm,emissiveMap:tm,emissive:0xffffff,emissiveIntensity:.72,metalness:.1,roughness:.29});
+ mesh('Live dashboard screen',new T.PlaneGeometry(.598,.337),m,g,0,.006,.043,false);
+ box('HMI stand',g,0,-.27,-.026,.062,.18,.073,MAT.steel,.008);
+ box('HMI foot',g,0,-.37,-.02,.25,.027,.17,MAT.steel,.006);
+ cylinder('HMI power LED',g,.286,-.177,.043,.006,.002,MAT.green).rotation.x=Math.PI/2;
+ for(let i=0;i<3;i++)box('Screen control',g,.235-i*.031,-.177,.045,.013,.008,.004,MAT.steel,.001);
+ return g;
+}
+function enclosure(){
+ // Small mobile computer pedestal at the right of the cell.
+ const c=group('Edge compute and recorder cabinet',root,2.34,0,-.83);
+ floorDecal(root,2.34,-.83,.94,1.2,.55);
+ box('Compute tower frame',c,0,.55,0,.71,1.08,.77,MAT.navy,.026);
+ box('Front equipment hatch',c,0,.55,.403,.66,1.00,.035,MAT.dark,.014);
+ box('Front recessed panel',c,0,.55,.428,.59,.91,.016,MAT.black,.007);
+ for(let i=0;i<9;i++){let y=.19+i*.092;box('GPU / sensor recording module',c,0,y,.442,.55,.074,.032,MAT.steel,.005);for(let x=-.22;x<.18;x+=.027)box('Module vent',c,x,y,.461,.016,.043,.005,MAT.black,0,false);let l=cylinder('Module light',c,.235,y,.467,.008,.004,i%3===0?MAT.blueLed:MAT.green,.008,16);l.rotation.x=Math.PI/2;}
+ for(let x of [-.25,.25])for(let z of [-.26,.26]){let wheel=cylinder('Trolley caster',c,x,.06,z,.066,.06,MAT.rubber);wheel.rotation.z=Math.PI/2}
+ box('Compute cabinet top',c,0,1.108,0,.75,.048,.80,MAT.steel,.012);monitor(c,0,1.51,.05,-.18);
+ label('Edge compute label',c,'EDGE COMPUTE / SENSOR SYNC',0,1.03,.45,.58,.060,{bg:'#254952',color:'#cbe3e1',size:.40});
+ tube('I/O harness',root,[[2.34,.35,-1.20],[2.34,.15,-1.3],[1.92,.10,-1.32],[1.85,.20,-1.18],[1.85,1.10,-1.18]],.027,MAT.rubber);
+ // Material staging cart on left.
+ const cart=group('Cardboard material cart',root,-2.33,0,-.80);
+ for(let x of [-.25,.25])for(let z of [-.31,.31]){profile('Cart upright',cart,[x,.11,z],[x,.94,z],.04);let wheel=cylinder('Cart caster',cart,x,.065,z,.065,.045,MAT.rubber);wheel.rotation.z=Math.PI/2;}
+ for(let y of [.31,.83])box('Material cart shelf',cart,0,y,0,.61,.041,.72,MAT.steel,.009);
+ for(let i=0;i<5;i++){box('Flat cardboard sheet',cart,0,.86+i*.016,0,.50,.012,.59,MAT.paper,.001);box('Corrugated edge',cart,0,.86+i*.016,.297,.50,.013,.005,MAT.edge,0,false)}
+ box('Spare folding sample',cart,0,.43,0,.47,.19,.51,MAT.paper,.006);
+ for(let x of [-.27,.27])box('Cart safety panel',cart,x,.53,.01,.04,.30,.63,MAT.navy,.005);
+ label('Cart label',cart,'MATERIAL',0,.80,.376,.48,.056,{bg:'#29444c',color:'#e2c484',size:.52});
+}
+function joint(name,parent,r,w){
+ const g=group(name,parent);
+ cylinder('Joint housing',g,0,0,0,r,w,MAT.white,r*.98,48);
+ cylinder('Outer actuator band',g,0,0,0,r*1.012,w*.43,MAT.steel,r*1.012,48);
+ for(let sign of [-1,1]){
+   cylinder('Bearing seal',g,0,sign*(w/2+.004),0,r*.84,.016,MAT.black,r*.84,40);
+   cylinder('Actuator face',g,0,sign*(w/2+.013),0,r*.71,.015,MAT.teal,r*.71,40);
+   cylinder('Center machined hub',g,0,sign*(w/2+.024),0,r*.29,.012,MAT.chrome,r*.29,32);
+   for(let i=0;i<8;i++){let a=i*Math.PI/4;let x=Math.cos(a)*r*.59,z=Math.sin(a)*r*.59;
+      cylinder('Recessed hex bolt',g,x,sign*(w/2+.025),z,r*.059,.009,MAT.chrome,r*.059,6);
+      cylinder('Bolt recess',g,x,sign*(w/2+.030),z,r*.025,.003,MAT.black,r*.025,6);
+   }
+ }
+ return g;
+}
+function taperedLink(name,parent,L,r1,r2){
+ const g=group(name,parent);const pts=[[-L*.5,r1*.72],[-L*.46,r1*.91],[-L*.35,r1],[-L*.15,r1*.91],[L*.17,r2*1.04],[L*.38,r2],[L*.47,r2*.9],[L*.50,r2*.72]];
+ const shape=pts.map(([y,r])=>new T.Vector2(r,y));mesh('Tapered powder-coated structural housing',new T.LatheGeometry(shape,36),MAT.white,g);
+ for(let yy of [-L*.43,L*.43]){let ring=torus('Joint seam',g,0,yy,0,yy<0?r1*.88:r2*.87,.006,MAT.black);ring.rotation.x=Math.PI/2}
+ const inner=box('Stamped link reinforcement',g,0,0,r1*.69,r1*.85,L*.67,.032,MAT.steel,.009);
+ for(let yy of [-L*.20,L*.20])bolt(g,0,yy,r1*.72,r1*.085,MAT.chrome,'z');
+ return g;
+}
+function gripper(parent){
+ const g=group('Electric parallel gripper',parent);
+ cylinder('ISO tool flange',g,0,0,0,.068,.045,MAT.chrome,.068,32);
+ cylinder('Tool locking ring',g,0,-.030,0,.060,.024,MAT.black,.060,32);
+ box('Electric gripper actuator',g,0,-.088,0,.136,.105,.104,MAT.navy,.016);
+ box('Servo guide rail',g,0,-.145,0,.174,.026,.086,MAT.chrome,.003);
+ for(let x of [-.049,.049])for(let z of [-.035,.035])bolt(g,x,-.075,z,.007,MAT.chrome);
+ label('Gripper code',g,'GRIP',0,-.085,.054,.108,.040,{color:'#aedfdb',size:.52});
+ let jaws=[];
+ for(let sign of [-1,1]){let jaw=group('Gripper finger',g,sign*.062,-.158,0);
+  box('Machined finger',jaw,0,-.039,0,.027,.097,.046,MAT.chrome,.004);
+  box('Rubber pad',jaw,-sign*.012,-.075,0,.012,.037,.049,MAT.rubber,.003);
+  for(let k=0;k<5;k++)box('Grip texture',jaw,-sign*.019,-.062-k*.006,0,.003,.003,.046,MAT.dark,0,false);
+  jaws.push(jaw)
+ }
+ return{g,jaws}
+}
+function robot(name,x,z,side){
+ const R=group(name,root),bY=1.08;
+ const base=group('Bolted mounting base',R,x,bY,z);
+ cylinder('Robot mount plate',base,0,.022,0,.19,.044,MAT.steel,.19,48);
+ for(let i=0;i<8;i++){const a=i*Math.PI/4;bolt(base,Math.cos(a)*.155,.045,Math.sin(a)*.155,.012)}
+ cylinder('Rotary base',base,0,.095,0,.146,.113,MAT.dark,.135,48);
+ cylinder('Rotary shell',base,0,.171,0,.134,.068,MAT.white,.121,48);cylinder('Status band',base,0,.194,0,.124,.024,MAT.teal,.124,48);
+ cylinder('Turntable hub',base,0,.241,0,.106,.071,MAT.black,.105,40);
+ const shoulder=joint('Axis 2 shoulder actuator',R,.120,.155),elbow=joint('Axis 3 elbow actuator',R,.100,.132),wrist=joint('Axis 4 wrist actuator',R,.076,.108),wrist2=joint('Axis 5 / 6 flange',R,.059,.075);
+ const L1=.70,L2=.70,upper=taperedLink('Upper link',R,L1,.094,.082),lower=taperedLink('Forearm link',R,L2,.078,.062);
+ const end=gripper(R);
+ const wire=group('Tool cable harness',R);
+ const cables=[...Array(12)].map((_,j)=>cylinder('Flexible cable segment',wire,0,0,0,.016,.11,MAT.rubber,.016,10));
+ const S=v(x,bY+.312,z),home=v(side*.60,1.60,.06);
+ return {R,base,shoulder,elbow,wrist,wrist2,upper,lower,end,cables,S,home,L1,L2,side}
+}
+function orient(obj,position,axis){obj.position.copy(position);obj.quaternion.setFromUnitVectors(Y,axis.clone().normalize());}
+function pose(r,target,grip=0){
+ // Analytic 2-link IK visual approximation. Target is tool flange; no collision physics.
+ const S=r.S,d0=target.clone().sub(S),l=clamp(d0.length(),.09,r.L1+r.L2-.015),u=d0.clone().normalize();
+ const W=S.clone().addScaledVector(u,l);let perp=UP.clone().addScaledVector(u,-UP.dot(u));
+ if(perp.lengthSq()<.01)perp.set(r.side,0,0);perp.normalize();
+ let a=(r.L1*r.L1-r.L2*r.L2+l*l)/(2*l),h=Math.sqrt(Math.max(.001,r.L1*r.L1-a*a));
+ const E=S.clone().addScaledVector(u,a).addScaledVector(perp,h);
+ const a1=E.clone().sub(S).normalize(),a2=W.clone().sub(E).normalize();let axis=new T.Vector3().crossVectors(a1,a2).normalize();if(axis.lengthSq()<.01)axis.set(0,0,1);
+ orient(r.shoulder,S,axis);orient(r.elbow,E,axis);orient(r.wrist,W,axis);orient(r.wrist2,W.clone().add(v(0,-.05,0)),Y);
+ orient(r.upper,S.clone().add(E).multiplyScalar(.5),a1);orient(r.lower,E.clone().add(W).multiplyScalar(.5),a2);
+ r.end.g.position.copy(W).add(v(0,-.095,0));r.end.g.rotation.y=r.side*Math.PI/2;
+ const opening=lerp(.069,.031,grip);r.end.jaws.forEach((j,i)=>j.position.x=(i===0?-1:1)*opening);
+ // Cable is rendered as a smooth chain alongside forearm so it follows the elbow.
+ let path=new T.CatmullRomCurve3([S.clone().add(v(r.side*.10,.05,-.08)),E.clone().add(v(r.side*.10,.04,-.05)),E.clone().lerp(W,.5).add(v(r.side*.075,.06,-.06)),W.clone().add(v(.025,-.025,-.06)),W.clone().add(v(0,-.16,-.035))]);
+ for(let i=0;i<r.cables.length;i++){const A=path.getPoint(i/r.cables.length),B=path.getPoint((i+1)/r.cables.length),d=B.clone().sub(A),o=r.cables[i];o.position.copy(A.add(B).multiplyScalar(.5));o.quaternion.setFromUnitVectors(Y,d.clone().normalize());o.scale.y=d.length()/.11*1.05}
+}
+function cardboard(){
+ fixture=group('Folding fixture and workpiece',root,0,1.071,-.18);
+ box('Fixture base',fixture,0,0,0,1.08,.036,.58,MAT.dark,.006);
+ for(let s of [-1,1]){
+  box('Fixture clamp block',fixture,s*.46,.052,-.0,.09,.095,.32,MAT.chrome,.005);
+  for(let z of [-.10,.10])bolt(fixture,s*.46,.102,z,.015);
+ }
+ const length=.41,baseW=.54,sideW=.20,th=.012;
+ fold=group('Scored corrugated carton blank',fixture,0,.044,0);
+ box('Carton central base',fold,0,0,0,baseW,th,length,MAT.paper,.001);
+ // Two fixed end flaps act as a simple prepared blank; side panels fold around scored hinges.
+ for(let s of [-1,1]){box('Prepared end flap',fold,0,.082,s*(length/2-.005),baseW,.153,th,MAT.paper,.001);box('End flap crease',fold,0,.004,s*(length/2),baseW,.004,.018,MAT.edge,0,false)}
+ function flap(s){let g=group(s<0?'Left score hinge':'Right score hinge',fold,s*baseW/2,0,0);box('Side flap sheet',g,s*sideW/2,0,0,sideW,th,length,MAT.paper,.001);box('Fluted outer edge',g,s*sideW,0,0,.004,th,length,MAT.edge);for(let j=0;j<19;j++)box('Individual flute',g,s*(sideW+.002),0,-length/2+.012+j*.021,.002,th*.82,.008,j%2?MAT.paper:MAT.edge,0,false);box('Score crease',g,s*.007,.007,0,.012,.003,length,MAT.edge);return g}
+ foldL=flap(-1);foldR=flap(1);
+ // Optical pose fiducials printed on fixture rather than the workpiece.
+ for(let x of [-.37,.37])for(let z of [-.25,.25]){
+   let c=canvas(128),ct=c.getContext('2d');ct.fillStyle='#efede4';ct.fillRect(0,0,128,128);ct.fillStyle='#182629';ct.fillRect(11,11,106,106);ct.fillStyle='#efede4';for(let i=0;i<5;i++)for(let j=0;j<5;j++)if((i*7+j*3+(x>0?3:0)+(z>0?5:0))%4>1)ct.fillRect(21+i*17,21+j*17,17,17);
+   let m=new T.MeshBasicMaterial({map:tex(c)}),plane=mesh('Optical fiducial',new T.PlaneGeometry(.070,.070),m,fixture,x,.025,z,false);plane.rotation.x=-Math.PI/2;
+ }
+}
+
+// Batch opaque static meshes by material / shadow flags. Preserve every articulated
+// subassembly as its own parent so the IK animation remains editable and deterministic.
+function batchMeshes(parent,children=parent.children.slice()){
+ parent.updateWorldMatrix(true,true);
+ const inv=parent.matrixWorld.clone().invert(), batches=new Map();
+ for(const obj of children)obj.traverse(o=>{
+   if(!o.isMesh||Array.isArray(o.material)||o.material.transparent)return;
+   const k=o.material.uuid+'|'+o.castShadow+'|'+o.receiveShadow;
+   if(!batches.has(k))batches.set(k,[]);
+   batches.get(k).push(o)
+ });
+ const q=new T.Vector3(),n=new T.Vector3(),mx=new T.Matrix4(),nm=new T.Matrix3();
+ for(const list of batches.values()){
+  if(list.length<2)continue;
+  const mat=list[0].material,cast=list[0].castShadow,receive=list[0].receiveShadow;
+  let nv=0,ni=0;for(const o of list){const g=o.geometry;nv+=g.attributes.position.count;ni+=g.index?g.index.count:g.attributes.position.count}
+  let pos=new Float32Array(nv*3),normal=new Float32Array(nv*3),uv=new Float32Array(nv*2),index=new (nv>65535?Uint32Array:Uint16Array)(ni),vo=0,io=0;
+  for(const o of list){
+   let g=o.geometry,a=g.attributes.position,b=g.attributes.normal,c=g.attributes.uv;
+   mx.multiplyMatrices(inv,o.matrixWorld);nm.getNormalMatrix(mx);
+   for(let i=0;i<a.count;i++){q.fromBufferAttribute(a,i).applyMatrix4(mx);q.toArray(pos,(vo+i)*3);if(b)n.fromBufferAttribute(b,i).applyMatrix3(nm).normalize();else n.set(0,1,0);n.toArray(normal,(vo+i)*3);if(c){uv[(vo+i)*2]=c.getX(i);uv[(vo+i)*2+1]=c.getY(i)}}
+   if(g.index)for(let i=0;i<g.index.count;i++)index[io++]=g.index.getX(i)+vo;else for(let i=0;i<a.count;i++)index[io++]=vo+i;
+   vo+=a.count;o.removeFromParent();
+  }
+  let g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('normal',new T.BufferAttribute(normal,3));g.setAttribute('uv',new T.BufferAttribute(uv,2));g.setIndex(new T.BufferAttribute(index,1));g.computeBoundingSphere();
+  let o=mesh('Optimized '+mat.name,g,mat,parent,0,0,0,cast);o.receiveShadow=receive;
+ }
+}
+function optimize(){
+ const staticChildren=root.children.filter(o=>o!==architecture&&o!==robotA.R&&o!==robotB.R&&o!==fixture);
+ batchMeshes(root,staticChildren);batchMeshes(architecture);
+ // Fixture base is static; hinge geometry and grippers must retain their own pivots.
+ batchMeshes(fixture,fixture.children.filter(o=>o!==fold));
+ batchMeshes(fold,fold.children.filter(o=>o!==foldL&&o!==foldR));batchMeshes(foldL);batchMeshes(foldR);
+ for(const r of [robotA,robotB]){
+  for(const p of [r.base,r.shoulder,r.elbow,r.wrist,r.wrist2,r.upper,r.lower])batchMeshes(p);
+  batchMeshes(r.end.g,r.end.g.children.filter(o=>!r.end.jaws.includes(o)));
+  for(const j of r.end.jaws)batchMeshes(j)
+ }
+}
+function updateMotion(time){
+ const t=clamp(time,0,DURATION);
+ let approach=seg(t,1,3),folding=seg(t,4,8),retreat=seg(t,9,11.7);
+ const alpha=folding*Math.PI/2;
+ foldL.rotation.z=-alpha;foldR.rotation.z=alpha;
+ const flapPoint=(s)=>v(s*(.27+.185*Math.cos(alpha)),1.071+.044+.185*Math.sin(alpha)+.325,-.18);
+ const target=(r)=>{const a=r.home.clone().lerp(flapPoint(r.side),approach);return a.lerp(r.home,retreat)};
+ pose(robotA,target(robotA),seg(t,2.7,3.5)*(1-seg(t,8.6,9.4)));
+ pose(robotB,target(robotB),seg(t,2.7,3.5)*(1-seg(t,8.6,9.4)));
+ const p=t<1?0:t<4?1:t<8?2:3;if(step!==p||!$('phase-name').textContent){step=p;updatePhase()}
+ $('timeline').value=Math.round(t/DURATION*1000);
+ $('progress-fill').style.width=t/DURATION*100+'%';
+ $('time').textContent=t.toFixed(1).padStart(4,'0')+' / 12.0 s';dirty=true;
+}
+const phases=['待命與定位','接近與夾持','同步折疊','保壓與回位'];
+function updatePhase(){$('phase-name').textContent=phases[step];document.querySelectorAll('[data-step]').forEach(el=>el.classList.toggle('active',Number(el.dataset.step)===step))}
+function setPlaying(on){playing=on;if(playing&&cycle>=DURATION-.01){cycle=0;updateMotion(cycle)}
+ $('play').textContent=playing?'⏸ 暫停示範':cycle>=DURATION-.01?'▶ 再次示範':cycle>0?'▶ 繼續示範':'▶ 啟動示範';
+ $('status-pill').classList.toggle('running',playing);$('status-pill').innerHTML='<i></i>'+(playing?'執行中':cycle>=DURATION-.01?'完成':cycle>0?'暫停':'待命');dirty=true}
+function makeEnvironment(){
+ const e=new T.Scene();e.background=new T.Color(0x53626a);
+ const panel=(x,y,z,w,h,d,color,intensity,rotation=0)=>{let m=new T.MeshBasicMaterial({color});let o=new T.Mesh(new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.rotation.y=rotation;m.color.multiplyScalar(intensity);e.add(o)};
+ panel(0,4,0,8,.05,6,0xdceeff,2.5);panel(0,1,-5,7,4,.04,0xb9d9df,1.0);panel(-5,2,0,.04,4,7,0xbde6ff,1.8);panel(4,2,3,.05,4,5,0xffd9ad,1.65);
+ const pmrem=new T.PMREMGenerator(renderer);const target=pmrem.fromScene(e,.04);scene.environment=target.texture;scene.environmentIntensity=.95;pmrem.dispose();
+}
+function init(){
+ renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.65));renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.10;
+ renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
+ host.appendChild(renderer.domElement);
+ scene=new T.Scene();scene.background=new T.Color(0x16252e);scene.fog=new T.Fog(0x16252e,15,28);
+ camera=new T.PerspectiveCamera(45,1,.035,65);camera.position.set(4.25,3.12,5.10);
+ controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,1.23,-.24);controls.enableDamping=true;controls.dampingFactor=.085;controls.minDistance=1.15;controls.maxDistance=13;controls.maxPolarAngle=Math.PI/2-.025;
+ controls.addEventListener('change',()=>{dirty=true});controls.update();
+ makeEnvironment();materials();
+ const ambient=new T.HemisphereLight(0xd9f4ff,0x9d9a83,1.08);scene.add(ambient);
+ const key=new T.DirectionalLight(0xfff2e6,2.5);key.position.set(4,6,4);key.castShadow=true;key.shadow.mapSize.set(2048,2048);key.shadow.camera.left=-4.9;key.shadow.camera.right=4.9;key.shadow.camera.top=4.9;key.shadow.camera.bottom=-4.9;key.shadow.camera.near=.3;key.shadow.camera.far=18;key.shadow.bias=-.0001;key.shadow.normalBias=.018;key.shadow.radius=3.6;scene.add(key);
+ const fill=new T.DirectionalLight(0xa4d6ff,1.15);fill.position.set(-5,3,1);scene.add(fill);
+ let back=new T.DirectionalLight(0xe2f2eb,1.35);back.position.set(0,4,-4);scene.add(back);
+ const warm=new T.SpotLight(0xffdfb2,28,9,.65,.86,2);warm.position.set(2.0,3.25,.8);warm.target.position.set(.30,1.05,-.18);scene.add(warm,warm.target);
+ const task=new T.SpotLight(0xcbefff,24,7,.75,.7,2);task.position.set(-1.6,2.8,-.3);task.target.position.set(0,1.2,-.1);scene.add(task,task.target);
+ root=group('RobotGym 6 x 6 metre showcase',scene);
+ let stage=mesh('Studio surrounding floor',new T.PlaneGeometry(80,80),std('Surrounding dark floor',0x1f2e35,.02,.87),scene,0,-.263,0,false);stage.rotation.x=-Math.PI/2;
+ buildArchitecture();bench();gantry();enclosure();cardboard();
+ robotA=robot('ROBOT A · primary arm',-1.03,-.65,-1);robotB=robot('ROBOT B · secondary arm',1.03,-.65,1);
+ optimize();
+ for(const [name,pos] of [['ROBOT A',[-1.03,1.95,-.65]],['ROBOT B',[1.03,1.95,-.65]],['RGB-D × 4',[0,2.73,-.37]],['6D POSE / FIXTURE',[0,1.18,-.18]],['EDGE COMPUTE',[2.34,1.53,-.8]]]){
+  const e=document.createElement('div');e.className='hotspot';e.textContent=name;e.hidden=true;$('hotspots').append(e);hotspots.push({e,p:v(...pos)})
+ }
+ const resizer=()=>{let w=Math.max(viewport.clientWidth,1),h=Math.max(viewport.clientHeight,1);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();dirty=true};new ResizeObserver(resizer).observe(viewport);resizer();
+ renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();ready=false;$('loading').hidden=false;$('loading').classList.add('error');$('loading').querySelector('strong').textContent='WebGL 內容中斷';$('loading').querySelector('span').textContent='請重新整理以恢復瀏覽。'});
+ updateMotion(0);updatePhase();setPlaying(false);renderer.shadowMap.needsUpdate=true;
+ ready=true;$('loading').hidden=true;$('render-status').textContent='PBR · 1:1 · WEBGL2';
+ dirty=true;requestAnimationFrame(render);
+}
+const views={
+ hero:{pos:[4.25,3.12,5.10],target:[0,1.23,-.24],fov:45},
+ task:{pos:[2.55,2.30,2.47],target:[0,1.46,-.22],fov:43},
+ vision:{pos:[.001,6.3,-.17],target:[0,1.03,-.18],fov:40},
+ operator:{pos:[.20,1.71,2.34],target:[0,1.44,-.29],fov:61}
+};
+function setCamera(name){if(!ready)return;const c=views[name];currentCamera=name;
+ controls.enableDamping=false;controls.update();camera.position.set(...c.pos);controls.target.set(...c.target);camera.fov=c.fov;camera.updateProjectionMatrix();controls.update();controls.enableDamping=true;
+ document.querySelectorAll('[data-camera]').forEach(b=>{let now=b.dataset.camera===name;b.classList.toggle('active',now);b.setAttribute('aria-pressed',String(now))});dirty=true}
+function placeLabels(){for(const {e,p} of hotspots){if(!$('labels').checked){e.hidden=true;continue}let q=p.clone().project(camera);let visible=q.z>=-1&&q.z<=1&&Math.abs(q.x)<.96&&Math.abs(q.y)<.94;e.hidden=!visible;if(visible){e.style.left=(q.x+1)*50+'%';e.style.top=(1-q.y)*50+'%'}}}
+function render(now){requestAnimationFrame(render);if(!ready)return;let delta=Math.min(.08,(now-lastTime)/1000||0);lastTime=now;
+ if(playing){cycle=Math.min(DURATION,cycle+delta);updateMotion(cycle);renderer.shadowMap.needsUpdate=true;if(cycle>=DURATION)setPlaying(false)}
+ controls.update();
+ if(dirty){dirty=false;renderer.render(scene,camera);placeLabels()}
+}
+function zoom(f){if(!ready)return;let d=camera.position.clone().sub(controls.target),l=clamp(d.length()*f,controls.minDistance,controls.maxDistance);camera.position.copy(controls.target).add(d.normalize().multiplyScalar(l));controls.update();dirty=true}
+function bind(){
+ document.querySelectorAll('[data-camera]').forEach(b=>b.addEventListener('click',()=>setCamera(b.dataset.camera)));
+ $('play').addEventListener('click',()=>{if(ready)setPlaying(!playing)});$('restart').addEventListener('click',()=>{if(ready){setPlaying(false);cycle=0;updateMotion(0);updatePhase();setPlaying(false);renderer.shadowMap.needsUpdate=true}});
+ $('timeline').addEventListener('input',e=>{if(!ready)return;setPlaying(false);cycle=Number(e.target.value)/1000*DURATION;updateMotion(cycle);updatePhase();setPlaying(false);renderer.shadowMap.needsUpdate=true});
+ $('labels').addEventListener('change',()=>{dirty=true});$('shell').addEventListener('change',()=>{if(!ready)return;architecture.visible=$('shell').checked;renderer.shadowMap.needsUpdate=true;dirty=true});
+ $('quality').addEventListener('change',()=>{if(!ready)return;highQuality=$('quality').checked;renderer.setPixelRatio(highQuality?Math.min(devicePixelRatio||1,1.65):.9);renderer.shadowMap.enabled=highQuality;renderer.shadowMap.needsUpdate=true;dirty=true;$('render-status').textContent=highQuality?'PBR · 1:1 · WEBGL2':'PERFORMANCE · 1:1'});
+ $('zoom-in').addEventListener('click',()=>zoom(.83));$('zoom-out').addEventListener('click',()=>zoom(1.2));$('reset').addEventListener('click',()=>setCamera('hero'));
+ $('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(viewport.requestFullscreen)await viewport.requestFullscreen();else viewport.classList.toggle('fake-full')}catch{viewport.classList.toggle('fake-full')}});
+}
+bind();
+try{init()}catch(e){console.error(e);$('loading').classList.add('error');$('loading').querySelector('strong').textContent='無法開啟 3D 場景';$('loading').querySelector('span').textContent='請使用支援 WebGL 2 的新版瀏覽器，或重新整理。';}

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101a20"><meta name="description" content="RobotGym 6 × 6 m 雙臂 Physical AI 摺盒數據採集示範工站">
+<title>RobotGym | Cell 01 — Physical AI Showcase</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./showcase.css?v=1">
+<script type="importmap">{"imports":{"three":"../vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<header class="bar">
+<a href="../" class="brand" aria-label="返回 RobotGym 全場規劃"><span class="logo"><i></i><i></i><i></i><i></i></span><span><b>RobotGym</b><small>PHYSICAL AI LAB</small></span></a>
+<nav aria-label="場景導航"><a href="../">全場規劃</a><span aria-current="page">示範工站</span></nav>
+<div class="topmeta"><span class="led"></span><span>REALTIME 3D</span><a class="github" href="https://github.com/ddrOnion/pAI" target="_blank" rel="noopener">GitHub ↗</a></div>
+</header>
+<main class="workspace">
+<section class="viewport" id="viewport" aria-label="工站 3D 展示">
+  <div id="canvas"></div>
+  <div class="view-intro"><div class="eyebrow"><span class="amberline"></span> CELL 01 / INDUSTRIAL TRAINING</div><h1>雙臂協作摺盒工站</h1><p>6 × 6 m · 原始工業設計 · 1:1 公尺制</p></div>
+  <div class="viewbadge"><span class="led"></span><span id="render-status">準備渲染</span></div>
+  <div class="camera-tools" role="group" aria-label="相機視角">
+    <button data-camera="hero" class="active" aria-pressed="true">展示</button><button data-camera="task" aria-pressed="false">操作近景</button><button data-camera="vision" aria-pressed="false">相機俯視</button><button data-camera="operator" aria-pressed="false">第一人稱</button>
+  </div>
+  <div id="hotspots" class="hotspots"></div>
+  <div class="tools"><button id="zoom-in" aria-label="放大" title="放大">+</button><button id="zoom-out" aria-label="縮小" title="縮小">−</button><button id="reset" aria-label="重置相機" title="重置相機">↺</button><button id="fullscreen" aria-label="全螢幕" title="全螢幕">⛶</button></div>
+  <div class="bottom-overlay"><div class="controls-hint">拖曳旋轉 · 滾輪縮放 · 右鍵平移</div><div class="render-options"><label><input id="labels" type="checkbox">設備標籤</label><label><input id="shell" type="checkbox" checked>工業環境</label><label><input id="quality" type="checkbox" checked>高畫質</label></div></div>
+  <div id="loading" class="loading" role="status"><div class="spinner"></div><strong>建立工站場景</strong><span>細部幾何、PBR 材質與環境光照…</span></div>
+</section>
+<aside class="inspector">
+  <div class="inspect-head"><div class="eyebrow">ROBOT CELL CONTROL</div><h2>摺盒示範</h2><p>雙臂協作 · 工業場景數據採集</p></div>
+  <div class="section">
+    <div class="section-head"><span>操作循環</span><span class="status-pill" id="status-pill"><i></i>待命</span></div>
+    <div class="progress"><span id="progress-fill"></span></div>
+    <input id="timeline" type="range" min="0" max="1000" value="0" aria-label="操作循環時間軸">
+    <div class="time"><span id="time">00.0 / 12.0 s</span><span id="phase-name">待命</span></div>
+    <div class="play-row"><button id="play" class="primary">▶ 啟動示範</button><button id="restart" title="回到起點" aria-label="回到起點">↺</button></div>
+    <p class="helper">示意運動，非實際機器人控制指令。</p>
+  </div>
+  <div class="section steps" aria-label="操作流程">
+    <div data-step="0"><span>01</span><div><strong>待命與定位</strong><small>Home / pose estimation</small></div><i></i></div>
+    <div data-step="1"><span>02</span><div><strong>接近紙板</strong><small>Approach &amp; grasp</small></div><i></i></div>
+    <div data-step="2"><span>03</span><div><strong>同步折疊</strong><small>Dual-arm folding</small></div><i></i></div>
+    <div data-step="3"><span>04</span><div><strong>保壓與回位</strong><small>Hold &amp; retract</small></div><i></i></div>
+  </div>
+  <div class="section specs">
+    <div class="section-head"><span>工站組成</span></div>
+    <dl><div><dt>工站面積</dt><dd>36 m²</dd></div><div><dt>機器手臂</dt><dd>雙臂 × 2</dd></div><div><dt>影像採集</dt><dd>4 × RGB-D</dd></div><div><dt>末端工具</dt><dd>電動平行夾爪</dd></div><div><dt>視覺採集</dt><dd>Object 6D Pose</dd></div><div><dt>任務物件</dt><dd>折疊式紙板</dd></div></dl>
+  </div>
+  <div class="inspect-footer"><span class="led"></span> 互動式概念模型<br><small>設備為原創示意，未對應特定廠牌 CAD。</small></div>
+</aside>
+</main>
+<script type="module" src="./showcase.js?v=1"></script>
+</body>
+</html>
