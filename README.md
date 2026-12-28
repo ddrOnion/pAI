@@ -1,5 +1,36 @@
 # RobotGym · Physical AI Training Center
 
-A 1:1, 50 m × 30 m (1,500 m²) conceptual robotics data-collection and training facility, exported from the Blender reference scene for interactive viewing in Three.js.
+科學園區 **1,500 m²** Physical AI 數據採集與訓練中心的 Three.js 互動式 3D 比例模型。
 
-The viewer is a static web app designed for GitHub Pages. The source and full launch instructions follow in the viewer commit.
+**線上瀏覽：** https://ddronion.github.io/pAI/
+
+## Features
+
+- 50 × 30 公尺、九個功能分區，使用原始 Blender Mesh、材質、變換和文字 Mesh。
+- 12 組雙臂機器人採集工站、8 組人類示範工站，以及概念性人形／移動機器人。
+- 全場、正交俯視、採集工站、接待區四組視角；拖曳旋轉、平移及縮放。
+- 以分區列表或模型標籤選擇區域、單區隔離、尺寸線開關及全螢幕。
+- 使用 Three.js r169、InstancedMesh 及 gzip 壓縮場景，以減少瀏覽器載入／繪製成本。Three.js 和 OrbitControls 已本地化，執行時不依賴外部 CDN。
+
+## Run locally
+
+```sh
+python -m http.server 8000
+```
+
+Open http://localhost:8000/ in a modern WebGL 2 browser. GitHub Pages serves the repository root directly; no npm build or server-side API is needed.
+
+## Blender → Three.js
+
+```sh
+blender -b RobotGym_1500m2.blend --python tools/export_blender.py -- data/scene.json
+python -c "import gzip,pathlib; p=pathlib.Path('data/scene.json'); p.with_suffix('.json.gz').write_bytes(gzip.compress(p.read_bytes(),compresslevel=9,mtime=0))"
+```
+
+The original Blender reference file is maintained separately in the RobotGym project. The exported scene preserves the Blender Z-up geometry; the web viewer rotates the model parent group to Three.js Y-up. Shared meshes are grouped by geometry/material/zone for instancing. Floating-point values are rounded to five decimal places in metres. Lighting is replaced by real-time WebGL lighting. Non-mesh camera/light objects and the large studio backdrop are not exported.
+
+The gross zoning rectangles have been checked to total 1,500 m². The model is a concept visualization, not a construction, regulatory, robot safety, or engineering CAD deliverable.
+
+## Third-party license
+
+Three.js r169 and OrbitControls: MIT, © 2010–2024 Three.js Authors. See `vendor/THREE-LICENSE.txt`.
