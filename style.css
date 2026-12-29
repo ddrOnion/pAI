@@ -48,6 +48,7 @@
 .minimap svg{width:100%;height:auto;display:block;border-radius:5px}
 
 .tour-caption{position:absolute;left:16px;bottom:62px;z-index:4;width:min(320px,calc(100% - 32px));padding:13px 15px;background:rgba(15,28,36,.84);color:#f1f7f9;border:1px solid rgba(255,255,255,.16);border-radius:12px;box-shadow:0 12px 34px rgba(8,22,30,.32);backdrop-filter:blur(12px);opacity:0;transform:translateY(10px);pointer-events:none;transition:opacity .32s ease,transform .32s ease}
+.canvas-wrap::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 62%,rgba(10,20,28,0.22) 100%)}
 .tour-caption.visible{opacity:1;transform:translateY(0)}
 .cap-head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
 .cap-badge{width:34px;height:34px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;line-height:1;color:#fff;flex-shrink:0}

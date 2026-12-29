@@ -466,31 +466,152 @@ export function buildRobotGymScene(renderer) {
     checkerboard: new THREE.MeshStandardMaterial({ map: tex.checkerboard, roughness: 0.6 })
   };
 
-  // === 燈光配置 ===
-  scene.add(new THREE.HemisphereLight(0xf6fbff, 0x9aa9ae, 1.28));
-  const sun = new THREE.DirectionalLight(0xfff7ea, 1.85);
-  sun.position.set(-14, 22, 12);
+  // === 燈光配置（4096px 銳利軟陰影 + 電影級冷暖光比）===
+  scene.add(new THREE.HemisphereLight(0xf6fbff, 0x8d9ca3, 1.15));
+  const sun = new THREE.DirectionalLight(0xfff0d4, 2.35);
+  sun.position.set(-16, 17, 9);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -14; sun.shadow.camera.right = 14;
-  sun.shadow.camera.top = 12; sun.shadow.camera.bottom = -12;
+  sun.shadow.mapSize.set(4096, 4096);
+  sun.shadow.camera.left = -13; sun.shadow.camera.right = 13;
+  sun.shadow.camera.top = 11; sun.shadow.camera.bottom = -11;
   sun.shadow.camera.near = 2; sun.shadow.camera.far = 48;
-  sun.shadow.bias = -0.00035; sun.shadow.normalBias = 0.035;
+  sun.shadow.bias = -0.00025; sun.shadow.normalBias = 0.028;
   scene.add(sun);
 
-  const fill = new THREE.DirectionalLight(0xcbe8ff, 0.78);
+  const fill = new THREE.DirectionalLight(0x9ed4ff, 0.92);
   fill.position.set(16, 12, -14);
   scene.add(fill);
 
-  const showcaseLight = new THREE.PointLight(0xffedd2, 1.5, 7.5, 1.5);
+  // 室內情境補光（暖色展廳、冷青機房、掃描區聚焦光）
+  const showcaseLight = new THREE.PointLight(0xffe0b2, 2.1, 8.0, 1.45);
   showcaseLight.position.set(-6.9, 2.75, 5.4);
   scene.add(showcaseLight);
-  const centerLight = new THREE.PointLight(0xeef8ff, 1.35, 14, 1.5);
-  centerLight.position.set(0, 3.25, -0.2);
+  const centerLight = new THREE.PointLight(0xf4faff, 1.45, 15, 1.4);
+  centerLight.position.set(0, 3.3, -0.2);
   scene.add(centerLight);
-  const scanLight = new THREE.PointLight(0x99f6e4, 0.85, 5.5, 1.8);
-  scanLight.position.set(3.05, 1.8, 6.1);
+  const serverGlow = new THREE.PointLight(0x38bdf8, 1.6, 6.5, 1.6);
+  serverGlow.position.set(6.65, 2.2, -5.2);
+  scene.add(serverGlow);
+  const scanLight = new THREE.PointLight(0x2dd4bf, 1.4, 5.5, 1.7);
+  scanLight.position.set(3.05, 1.85, 6.1);
   scene.add(scanLight);
+
+  // === GTA / 電影級大氣天空穹頂 Shader（窗外黃金時刻天際線）===
+  const skyGeo = new THREE.SphereGeometry(78, 32, 20);
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      topColor: { value: new THREE.Color('#6ea4d8') },
+      horizonColor: { value: new THREE.Color('#efe4d2') },
+      sunDir: { value: new THREE.Vector3(-16, 17, 9).normalize() }
+    },
+    vertexShader: `
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 topColor;
+      uniform vec3 horizonColor;
+      uniform vec3 sunDir;
+      varying vec3 vWorldPos;
+      void main() {
+        vec3 dir = normalize(vWorldPos);
+        float h = pow(clamp(dir.y * 1.15 + 0.08, 0.0, 1.0), 0.72);
+        vec3 col = mix(horizonColor, topColor, h);
+        float sunAmt = max(dot(dir, sunDir), 0.0);
+        col += vec3(1.0, 0.88, 0.68) * pow(sunAmt, 16.0) * 0.38;
+        col += vec3(1.0, 0.96, 0.88) * pow(sunAmt, 180.0) * 0.85;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `
+  });
+  scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+  // === 窗外科學園區遠景剪影與植栽（強化穿窗景深層次）===
+  const exteriorGroup = new THREE.Group();
+  const extTowerMat = new THREE.MeshStandardMaterial({ color: '#9ab0be', roughness: 0.38, metalness: 0.42 });
+  const extGlassMat = new THREE.MeshStandardMaterial({ color: '#6b8fa6', roughness: 0.22, metalness: 0.65 });
+  const treeFoliage = new THREE.MeshStandardMaterial({ color: '#4d7c58', roughness: 0.82 });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: '#5c4636', roughness: 0.9 });
+  const towers = [
+    [-26, 11, -18, 8, 22, 9], [-24, 8, -2, 7, 16, 11], [-28, 13, 14, 9, 26, 8],
+    [-8, 9, -28, 12, 18, 8], [10, 14, -30, 10, 28, 9], [28, 10, -22, 9, 20, 10]
+  ];
+  for (const [tx, ty, tz, tw, th, td] of towers) {
+    const t = new THREE.Mesh(new THREE.BoxGeometry(tw, th, td), extTowerMat);
+    t.position.set(tx, ty - 0.2, tz);
+    exteriorGroup.add(t);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(tw + 0.12, th * 0.12, td + 0.12), extGlassMat);
+    band.position.set(tx, ty * 1.1, tz);
+    exteriorGroup.add(band);
+  }
+  for (const [tx, tz, s] of [[-12.8, -5.0, 1.0], [-13.4, -1.2, 1.2], [-12.6, 2.8, 0.9], [-5.2, -10.8, 1.1], [0.8, -11.2, 1.25], [4.5, -10.6, 0.95]]) {
+    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * s, 0.22 * s, 1.8 * s, 10), trunkMat);
+    tr.position.set(tx, 0.9 * s - 0.18, tz);
+    exteriorGroup.add(tr);
+    const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15 * s, 1), treeFoliage);
+    crown.position.set(tx, 2.35 * s - 0.18, tz);
+    exteriorGroup.add(crown);
+  }
+  scene.add(exteriorGroup);
+
+  // === 落地窗體積光束（Volumetric God-Ray Shafts）===
+  const beamTex = makeCanvasTexture(128, 256, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, 'rgba(255,244,214,0.22)');
+    g.addColorStop(0.55, 'rgba(255,242,208,0.08)');
+    g.addColorStop(1, 'rgba(255,242,208,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  });
+  const beamMat = new THREE.MeshBasicMaterial({
+    map: beamTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+  });
+  const beamsGroup = new THREE.Group();
+  for (const bz of [-4.8, -2.0, 0.8]) {
+    const bm = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 6.2), beamMat);
+    bm.position.set(-6.35, 1.85, bz);
+    bm.rotation.order = 'YXZ';
+    bm.rotation.y = Math.PI / 2;
+    bm.rotation.x = 0.72;
+    beamsGroup.add(bm);
+  }
+  scene.add(beamsGroup);
+
+  // === 懸浮微塵粒子（強化光影體積感）===
+  const moteCount = 160;
+  const motePos = new Float32Array(moteCount * 3);
+  for (let i = 0; i < moteCount; i++) {
+    motePos[i * 3] = (Math.random() - 0.5) * 16.5;
+    motePos[i * 3 + 1] = 0.4 + Math.random() * 3.1;
+    motePos[i * 3 + 2] = (Math.random() - 0.5) * 13.0;
+  }
+  const moteGeo = new THREE.BufferGeometry();
+  moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+  const dustMotes = new THREE.Points(moteGeo, new THREE.PointsMaterial({ color: 0xfff5dc, size: 0.045, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+  scene.add(dustMotes);
+
+  // === 接地 Contact AO 軟陰影貼片（消除物件漂浮感，強化類 AAA 寫實度）===
+  const aoTex = makeCanvasTexture(128, 128, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(w / 2, h / 2, 10, w / 2, h / 2, w / 2);
+    g.addColorStop(0, 'rgba(15,24,30,0.48)');
+    g.addColorStop(0.55, 'rgba(15,24,30,0.22)');
+    g.addColorStop(1, 'rgba(15,24,30,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  });
+  const aoMat = new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const addContactAO = (x, z, w, d, parent) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), aoMat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.011, z);
+    parent.add(m);
+  };
 
   const zoneGroups = new Map();
   const getZoneGroup = (id) => {
@@ -597,16 +718,17 @@ export function buildRobotGymScene(renderer) {
     getZoneGroup(z.id).add(pad);
   }
 
-  // === 外牆與天花結構 ===
+  // === 外牆與天花結構（嚴格區分 shellFullWalls 與 shellCutawayOnly，杜絕踢腳板閃爍）===
   const shellGroup = new THREE.Group();
   const shellFullWalls = new THREE.Group();
+  const shellCutawayOnly = new THREE.Group();
   const shellHighTop = new THREE.Group();
   const ceilingGroup = new THREE.Group();
   scene.add(shellGroup);
   scene.add(ceilingGroup);
 
   const H = SITE.height, T = SITE.wallThick, halfW = SITE.width / 2, halfD = SITE.depth / 2;
-  // 踢腳板裝飾（沿牆底）
+  // 踢腳板裝飾（沿牆內側獨立偏移 0.015 m，絕不與牆面共面）
   box(4.2, H, T, mat.wall, -6.9, H / 2, -halfD, shellGroup);
   box(9.2, 0.85, T, mat.wall, -0.2, 0.425, -halfD, shellGroup);
   box(9.2, 0.55, T, mat.wall, -0.2, H - 0.275, -halfD, shellHighTop);
@@ -615,9 +737,9 @@ export function buildRobotGymScene(renderer) {
   box(4.6, H, T, mat.wall, 6.7, H / 2, -halfD, shellGroup);
   shellGroup.add(shellHighTop);
 
-  // 東牆 + 踢腳線
+  // 東牆 + 內側踢腳線（不與牆共面）
   box(T, H, SITE.depth, mat.wall, halfW, H / 2, 0, shellGroup);
-  box(0.04, 0.12, SITE.depth - 0.2, mat.wallCap, halfW - 0.1, 0.06, 0, shellGroup, false, true);
+  box(0.03, 0.12, SITE.depth - 0.36, mat.wallCap, halfW - T / 2 - 0.016, 0.06, 0, shellGroup, false, true);
 
   // 西牆落地窗
   box(T, 0.72, 9.2, mat.wall, -halfW, 0.36, -1.9, shellGroup);
@@ -627,9 +749,12 @@ export function buildRobotGymScene(renderer) {
   box(T, H, 1.4, mat.wall, -halfW, H / 2, -6.65, shellGroup);
   box(T, H, 4.7, mat.wall, -halfW, H / 2, 5.0, shellGroup);
 
-  // 南牆 + 主入口雙開玻璃門 DW 140
+  // 南牆 + 主入口雙開玻璃門 DW 140（全高牆與低矮剖切牆完全互斥顯示，零 Z-fighting！）
   box(4.5, 2.9, T, mat.wall, -6.75, 1.45, halfD, shellFullWalls);
   box(12.1, 2.9, T, mat.wall, 2.95, 1.45, halfD, shellFullWalls);
+  // 獨立內側踢腳板（僅在完整外牆模式顯示，略微凸出牆內側避免共面）
+  box(4.42, 0.12, 0.03, mat.wallCap, -6.75, 0.06, halfD - T / 2 - 0.018, shellFullWalls, false, true);
+  box(12.0, 0.12, 0.03, mat.wallCap, 2.95, 0.06, halfD - T / 2 - 0.018, shellFullWalls, false, true);
   box(1.4, 0.6, T, mat.wall, -3.8, 2.6, halfD, shellFullWalls);
   box(0.08, 2.3, 0.14, mat.blackFrame, -4.5, 1.15, halfD, shellFullWalls);
   box(0.08, 2.3, 0.14, mat.blackFrame, -3.1, 1.15, halfD, shellFullWalls);
@@ -641,8 +766,10 @@ export function buildRobotGymScene(renderer) {
   box(0.03, 0.45, 0.04, mat.alum, 0.84, 1.05, 0.04, entryDoorLeaf, false, false);
   shellFullWalls.add(entryDoorLeaf);
 
-  box(4.5, 0.28, T, mat.wallCap, -6.75, 0.14, halfD, shellGroup);
-  box(12.1, 0.28, T, mat.wallCap, 2.95, 0.14, halfD, shellGroup);
+  // 低矮南牆基底僅在鳥瞰剖切模式顯示（shellCutawayOnly）
+  box(4.5, 0.28, T, mat.wallCap, -6.75, 0.14, halfD, shellCutawayOnly);
+  box(12.1, 0.28, T, mat.wallCap, 2.95, 0.14, halfD, shellCutawayOnly);
+  shellGroup.add(shellCutawayOnly);
   shellGroup.add(shellFullWalls);
 
   for (const lz of [-5.2, -1.6, 1.8, 5.2]) {
@@ -863,6 +990,16 @@ export function buildRobotGymScene(renderer) {
   makeCaptureCell(getZoneGroup('03'), -1.55, -5.55, false, 1.6);
   makeCaptureCell(getZoneGroup('04'), 0.95, -5.55, true, 0.8);
   makeCaptureCell(getZoneGroup('04'), 3.45, -5.55, true, 2.2);
+  addContactAO(-3.75, -5.55, 2.35, 2.35, getZoneGroup('03'));
+  addContactAO(-1.55, -5.55, 2.35, 2.35, getZoneGroup('03'));
+  addContactAO(0.95, -5.55, 2.35, 2.35, getZoneGroup('04'));
+  addContactAO(3.45, -5.55, 2.35, 2.35, getZoneGroup('04'));
+  addContactAO(-1.675, -0.15, 3.2, 3.3, getZoneGroup('06'));
+  addContactAO(1.675, -0.15, 3.2, 3.3, getZoneGroup('07'));
+  addContactAO(6.55, -0.2, 0.9, 0.9, getZoneGroup('09'));
+  addContactAO(7.65, -0.2, 0.9, 0.9, getZoneGroup('09'));
+  addContactAO(3.05, 6.1, 1.6, 1.6, getZoneGroup('11'));
+  addContactAO(-0.575, 6.4, 3.9, 1.8, getZoneGroup('10'));
 
   // === Zone 05: 伺服器機房 (4.20 × 2.80 m) ===
   const z05 = getZoneGroup('05');
@@ -1121,6 +1258,8 @@ export function buildRobotGymScene(renderer) {
     }
     if (animState.turntable) animState.turntable.rotation.y = t * 0.85;
     if (animState.scanRing) animState.scanRing.position.y = 0.72 + (Math.sin(t * 2.1) * 0.5 + 0.5) * 0.62;
+    dustMotes.rotation.y = t * 0.015;
+    dustMotes.position.y = Math.sin(t * 0.35) * 0.08;
     for (const h of animState.humanoids) {
       const p = t * 1.4 + h.phase;
       h.group.position.y = Math.abs(Math.sin(p * 0.8)) * 0.015;
@@ -1132,6 +1271,7 @@ export function buildRobotGymScene(renderer) {
   function setCutawayMode(isCutaway) {
     shellFullWalls.visible = !isCutaway;
     shellHighTop.visible = !isCutaway;
+    shellCutawayOnly.visible = isCutaway;
   }
   function applyZoneIsolation(selectedId, isolated) {
     for (const [id, g] of zoneGroups) g.visible = !isolated || id === selectedId;
