@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RGBELoader } from './vendor/RGBELoader.js';
-import { Reflector } from './vendor/Reflector.js';
+import { equipmentBox, photographicSurfaces, subtleFloorReflection, microMaterials } from './realism.js';
 import { SITE, ZONES } from './data/layout-80ping.js';
 import { loadUR10eAssets, createUR10eInstance } from './ur10e-loader.js';
 import {
@@ -458,20 +458,22 @@ function buildRoundedRectPoints(x0, x1, z0, z1, r, y = 0.028) {
   return pts;
 }
 
-export function buildRobotGymScene(renderer) {
+export function buildRobotGymScene(renderer, options = {}) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#dae3e8');
   scene.fog = new THREE.Fog('#dae3e8', 38, 82);
-  scene.environment = createRoomEnvironment(renderer);
+  if (!options.offline) scene.environment = createRoomEnvironment(renderer);
+  scene.environmentIntensity = 0.72;
 
   const tex = createTextures();
+  const micro = microMaterials();
 
   // === 高階 PBR + HDRI 材質庫 ===
   const mat = {
     floor: new THREE.MeshStandardMaterial({ map: tex.concreteColor, roughnessMap: tex.concreteRough, roughness: 0.52, metalness: 0.06, envMapIntensity: 1.25 }),
     groundOutside: new THREE.MeshStandardMaterial({ color: '#cfd9de', roughness: 0.92, metalness: 0.0 }),
     wall: new THREE.MeshStandardMaterial({ map: tex.wallPanel, color: '#f3f1ec', roughness: 0.72, metalness: 0.02, envMapIntensity: 0.92 }),
-    walnut: new THREE.MeshStandardMaterial({ map: tex.walnutWood, roughness: 0.46, metalness: 0.04, envMapIntensity: 1.08 }),
+    walnut: new THREE.MeshStandardMaterial({ map: micro.walnut, roughness: 0.46, metalness: 0.04, envMapIntensity: 1.08 }),
     foliage: new THREE.MeshStandardMaterial({ color: '#4c7c48', roughness: 0.76 }),
     wallCap: new THREE.MeshStandardMaterial({ color: '#374650', roughness: 0.55, metalness: 0.25, envMapIntensity: 1.15 }),
     woodSlat: new THREE.MeshStandardMaterial({ map: tex.woodSlat, bumpMap: tex.woodBump, bumpScale: 0.032, roughness: 0.52, metalness: 0.05, envMapIntensity: 1.1 }),
@@ -481,13 +483,13 @@ export function buildRobotGymScene(renderer) {
     brass: new THREE.MeshStandardMaterial({ color: '#d4a64a', roughness: 0.26, metalness: 0.88, envMapIntensity: 1.5 }),
     darkMetal: new THREE.MeshStandardMaterial({ color: '#263039', roughness: 0.36, metalness: 0.74, envMapIntensity: 1.38 }),
     blackFrame: new THREE.MeshStandardMaterial({ color: '#181f26', roughness: 0.38, metalness: 0.68, envMapIntensity: 1.32 }),
-    glass: new THREE.MeshPhysicalMaterial({ color: '#dff2f8', transparent: true, opacity: 0.24, roughness: 0.06, metalness: 0.05, ior: 1.5, reflectivity: 0.9, envMapIntensity: 1.6, depthWrite: false, side: THREE.DoubleSide }),
-    glassClear: new THREE.MeshPhysicalMaterial({ color: '#e8f7fb', transparent: true, opacity: 0.16, roughness: 0.05, metalness: 0.05, ior: 1.5, reflectivity: 0.92, envMapIntensity: 1.65, depthWrite: false, side: THREE.DoubleSide }),
+    glass: new THREE.MeshPhysicalMaterial({ color: '#deeced', transparent: true, opacity: 0.10, roughness: 0.11, metalness: 0.0, ior: 1.5, reflectivity: 0.9, envMapIntensity: 1.6, depthWrite: false, side: THREE.DoubleSide }),
+    glassClear: new THREE.MeshPhysicalMaterial({ color: '#edf5f4', transparent: true, opacity: 0.065, roughness: 0.085, metalness: 0.0, ior: 1.5, reflectivity: 0.92, envMapIntensity: 1.65, depthWrite: false, side: THREE.DoubleSide }),
     whiteCabinet: new THREE.MeshPhysicalMaterial({ color: '#f6f8f9', roughness: 0.38, metalness: 0.06, clearcoat: 0.28, clearcoatRoughness: 0.24, envMapIntensity: 1.15 }),
     robotWhite: new THREE.MeshPhysicalMaterial({ color: '#f0f4f7', roughness: 0.2, metalness: 0.16, clearcoat: 0.72, clearcoatRoughness: 0.14, envMapIntensity: 1.32 }),
     robotJoint: new THREE.MeshStandardMaterial({ color: '#2c3640', roughness: 0.32, metalness: 0.68, envMapIntensity: 1.38 }),
     tealAccent: new THREE.MeshPhysicalMaterial({ color: '#0d9488', roughness: 0.25, metalness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.18, envMapIntensity: 1.35 }),
-    cameraLens: new THREE.MeshPhysicalMaterial({ color: '#0ea5e9', emissive: '#0284c7', emissiveIntensity: 0.45, roughness: 0.05, metalness: 0.9, envMapIntensity: 1.8 }),
+    cameraLens: new THREE.MeshPhysicalMaterial({ color: '#173948', emissive: '#0d2535', emissiveIntensity: 0.08, roughness: 0.11, metalness: 0.48, envMapIntensity: 1.8 }),
     safetyYellow: new THREE.MeshPhysicalMaterial({ color: '#e8b00a', roughness: 0.32, metalness: 0.16, clearcoat: 0.35, clearcoatRoughness: 0.2, envMapIntensity: 1.2 }),
     bluePath: new THREE.MeshBasicMaterial({ color: '#2b86c5', transparent: true, opacity: 0.24, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
     breadboard: new THREE.MeshStandardMaterial({ map: tex.breadboard, bumpMap: tex.breadboard, bumpScale: 0.014, roughness: 0.38, metalness: 0.68, envMapIntensity: 1.35 }),
@@ -504,23 +506,23 @@ export function buildRobotGymScene(renderer) {
     amberLed: new THREE.MeshStandardMaterial({ color: '#f59e0b', emissive: '#d97706', emissiveIntensity: 0.85 }),
     humanoidBody: new THREE.MeshPhysicalMaterial({ color: '#dce4ea', roughness: 0.22, metalness: 0.44, clearcoat: 0.65, clearcoatRoughness: 0.16, envMapIntensity: 1.4 }),
     screenGlow: new THREE.MeshStandardMaterial({ map: tex.showcaseScreen, emissiveMap: tex.showcaseScreen, emissive: '#a6e9ff', emissiveIntensity: 0.72, roughness: 0.16, envMapIntensity: 1.2 }),
-    simScreen: new THREE.MeshStandardMaterial({ map: tex.simScreen, emissiveMap: tex.simScreen, emissive: '#7ed9ff', emissiveIntensity: 0.48, roughness: 0.2 }),
+    simScreen: new THREE.MeshStandardMaterial({ map: tex.simMonitor, emissiveMap: tex.simMonitor, emissive: '#7ed9ff', emissiveIntensity: 0.48, roughness: 0.2 }),
     checkerboard: new THREE.MeshStandardMaterial({ map: tex.checkerboard, roughness: 0.6 })
   };
 
   // === 燈光配置（4096px 銳利軟陰影 + 電影級冷暖光比）===
-  scene.add(new THREE.HemisphereLight(0xf6fbff, 0x8d9ca3, 1.15));
-  const sun = new THREE.DirectionalLight(0xfff0d4, 2.35);
+  scene.add(new THREE.HemisphereLight(0xf2f7ff, 0x7a8586, 0.66));
+  const sun = new THREE.DirectionalLight(0xfff1db, 1.65);
   sun.position.set(-16, 17, 9);
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096);
   sun.shadow.camera.left = -13; sun.shadow.camera.right = 13;
   sun.shadow.camera.top = 11; sun.shadow.camera.bottom = -11;
   sun.shadow.camera.near = 2; sun.shadow.camera.far = 48;
-  sun.shadow.bias = -0.00025; sun.shadow.normalBias = 0.028;
+  sun.shadow.bias = -0.00025; sun.shadow.normalBias = 0.012;
   scene.add(sun);
 
-  const fill = new THREE.DirectionalLight(0x9ed4ff, 0.92);
+  const fill = new THREE.DirectionalLight(0xbedcf0, 0.37);
   fill.position.set(16, 12, -14);
   scene.add(fill);
 
@@ -537,6 +539,13 @@ export function buildRobotGymScene(renderer) {
   const scanLight = new THREE.PointLight(0x2dd4bf, 1.4, 5.5, 1.7);
   scanLight.position.set(3.05, 1.85, 6.1);
   scene.add(scanLight);
+  // Six broad practical luminaires represent the overhead strips; non-shadowed fill
+  // complements the directional shadow map without one shadow pass per luminaire.
+  for(const z of [-5.2,-.8,5.0])for(const x of [-4.4,4.4]){
+    const l=new THREE.SpotLight(0xf5f7ff,73,10,Math.PI*.32,.68,2);
+    l.position.set(x,3.88,z);l.target.position.set(x,.3,z);scene.add(l,l.target);
+  }
+  const ledWarm=new THREE.PointLight(0xffdeb1,13,4,2);ledWarm.position.set(-6.85,2.95,6.75);scene.add(ledWarm);
 
   // === GTA / 電影級大氣天空穹頂 Shader（窗外黃金時刻天際線）===
   const skyGeo = new THREE.SphereGeometry(78, 32, 20);
@@ -572,7 +581,7 @@ export function buildRobotGymScene(renderer) {
       }
     `
   });
-  scene.add(new THREE.Mesh(skyGeo, skyMat));
+  if(!options.offline)scene.add(new THREE.Mesh(skyGeo, skyMat));
 
   // === 窗外科學園區遠景剪影與植栽（強化穿窗景深層次）===
   const exteriorGroup = new THREE.Group();
@@ -623,7 +632,7 @@ export function buildRobotGymScene(renderer) {
     bm.rotation.x = 0.72;
     beamsGroup.add(bm);
   }
-  scene.add(beamsGroup);
+  beamsGroup.visible=false; scene.add(beamsGroup); // realistic lab: no stylized additive light shafts
 
   // === 懸浮微塵粒子（改用柔邊圓形發光貼圖，消除預設正方形點狀）===
   const moteTex = makeCanvasTexture(64, 64, (ctx, w, h) => {
@@ -634,7 +643,7 @@ export function buildRobotGymScene(renderer) {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
   });
-  const moteCount = 120;
+  const moteCount = 36;
   const motePos = new Float32Array(moteCount * 3);
   for (let i = 0; i < moteCount; i++) {
     motePos[i * 3] = (Math.random() - 0.5) * 16.5;
@@ -648,12 +657,12 @@ export function buildRobotGymScene(renderer) {
     color: 0xfff5dc,
     size: 0.045,
     transparent: true,
-    opacity: 0.48,
+    opacity: 0.12,
     alphaTest: 0.02,
     blending: THREE.AdditiveBlending,
     depthWrite: false
   }));
-  scene.add(dustMotes);
+  dustMotes.visible=false;scene.add(dustMotes);
 
   // === 接地 Contact AO 軟陰影貼片（消除物件漂浮感，強化類 AAA 寫實度）===
   const aoTex = makeCanvasTexture(128, 128, (ctx, w, h) => {
@@ -696,7 +705,8 @@ export function buildRobotGymScene(renderer) {
   };
 
   const box = (w, h, d, material, x, y, z, parent, cast = true, receive = true) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    const smoothEdge = [mat.whiteCabinet,mat.darkMetal,mat.woodLight,mat.walnut,mat.robotJoint,mat.robotWhite,mat.humanoidBody,mat.blueBin,mat.safetyYellow,micro.fabric].includes(material);
+    const m = new THREE.Mesh(equipmentBox(w,h,d,smoothEdge && Math.min(w,h,d)>.027 ? Math.min(.017,Math.min(w,h,d)*.14) : 0), material);
     m.position.set(x, y, z);
     m.castShadow = cast; m.receiveShadow = receive;
     parent.add(m);
@@ -722,57 +732,25 @@ export function buildRobotGymScene(renderer) {
   plinth.receiveShadow = true;
   scene.add(plinth);
 
-  const reflector = new Reflector(new THREE.PlaneGeometry(SITE.width, SITE.depth), {
-    clipBias: 0.004,
-    textureWidth: 1024,
-    textureHeight: 1024,
-    color: 0xa2aeb5
+  const reflector=options.offline?null:subtleFloorReflection(SITE.width,SITE.depth);
+  if(reflector)scene.add(reflector);
+  const floorMat=new THREE.MeshPhysicalMaterial({
+    name:'Sealed mineral microcement',map:tex.concreteColor,roughnessMap:tex.concreteRough,roughness:.95,metalness:.02,
+    clearcoat:.19,clearcoatRoughness:.43,envMapIntensity:.85
   });
-  reflector.rotation.x = -Math.PI / 2;
-  reflector.position.y = -0.001;
-  scene.add(reflector);
-
-  const floorMat = new THREE.MeshPhysicalMaterial({
-    map: tex.concreteColor,
-    roughnessMap: tex.concreteRough,
-    roughness: 0.44,
-    metalness: 0.06,
-    clearcoat: 0.42,
-    clearcoatRoughness: 0.24,
-    transparent: true,
-    opacity: 0.84,
-    envMapIntensity: 1.35
-  });
-  const floorSlab = new THREE.Mesh(new THREE.PlaneGeometry(SITE.width, SITE.depth), floorMat);
-  floorSlab.rotation.x = -Math.PI / 2;
-  floorSlab.position.y = 0.0;
-  floorSlab.receiveShadow = true;
-  scene.add(floorSlab);
-
-  // 載入倉庫內建 Poly Haven 實拍 HDRI 與 PBR 貼圖（零額外外部下載）
-  const texLoader = new THREE.TextureLoader();
-  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  const setupTile = (t, isColor, rx = 9, ry = 7.35) => {
-    t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(rx, ry); t.anisotropy = maxAniso;
-    if (isColor) t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  };
-  texLoader.load('./showcase/assets/surfaces/floor-color-00.webp', (t) => { floorMat.map = setupTile(t, true); floorMat.needsUpdate = true; });
-  texLoader.load('./showcase/assets/surfaces/floor-normal-00.webp', (t) => { floorMat.normalMap = setupTile(t, false); floorMat.normalScale = new THREE.Vector2(0.78, 0.78); floorMat.needsUpdate = true; });
-  texLoader.load('./showcase/assets/surfaces/floor-rough-00.webp', (t) => { floorMat.roughnessMap = setupTile(t, false); floorMat.roughness = 0.58; floorMat.needsUpdate = true; });
-  texLoader.load('./showcase/assets/surfaces/cabinet-color.webp', (t) => { mat.darkMetal.map = setupTile(t, true, 2, 2); mat.darkMetal.color.set('#3d4954'); mat.darkMetal.needsUpdate = true; });
-  texLoader.load('./showcase/assets/surfaces/cabinet-normal.webp', (t) => { mat.darkMetal.normalMap = setupTile(t, false, 2, 2); mat.darkMetal.normalScale = new THREE.Vector2(0.55, 0.55); mat.darkMetal.needsUpdate = true; });
-  texLoader.load('./showcase/assets/surfaces/cabinet-rough.webp', (t) => { mat.darkMetal.roughnessMap = setupTile(t, false, 2, 2); mat.darkMetal.needsUpdate = true; });
-
-  new RGBELoader().load('./showcase/assets/surfaces/workshop.hdr', (hdrTex) => {
-    hdrTex.mapping = THREE.EquirectangularReflectionMapping;
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    pmrem.compileEquirectangularShader();
-    scene.environment = pmrem.fromEquirectangular(hdrTex).texture;
-    hdrTex.dispose();
-    pmrem.dispose();
-  });
+  const floorSlab=new THREE.Mesh(new THREE.PlaneGeometry(SITE.width,SITE.depth),floorMat);
+  floorSlab.name='Floor slab';floorSlab.rotation.x=-Math.PI/2;floorSlab.position.y=0;floorSlab.receiveShadow=true;scene.add(floorSlab);
+  const surfaceReady=photographicSurfaces(mat,floorMat,options.readImage,options.offline?8:Math.min(8,renderer.capabilities.getMaxAnisotropy())).catch(e=>console.warn('Surface scan fallback:',e));
+  if(!options.offline)new RGBELoader().load('./showcase/assets/surfaces/workshop.hdr', (hdrTex) => {
+    hdrTex.mapping=THREE.EquirectangularReflectionMapping;
+    const pmrem=new THREE.PMREMGenerator(renderer);
+    const old=scene.environment;scene.environment=pmrem.fromEquirectangular(hdrTex).texture;
+    hdrTex.dispose();pmrem.dispose();if(old)old.dispose();
+  },undefined,e=>console.warn('HDRI fallback:',e));
+  // Hairline expansion seams, without creating a second coplanar slab.
+  const jointMat=new THREE.MeshStandardMaterial({color:'#737671',roughness:.86});
+  for(const x of [-6,-3,0,3,6])box(.006,.002,SITE.depth-.38,jointMat,x,.0014,0,scene,false,true);
+  for(const z of [-5,-2.5,0,2.5,5])box(SITE.width-.38,.002,.006,jointMat,0,.0014,z,scene,false,true);
 
   // 分區淡色地坪底墊（調淡至 0.032 保持 PPTX 潔淨微水泥美學，僅保留輕微辨識）
   for (const z of ZONES) {
@@ -789,10 +767,10 @@ export function buildRobotGymScene(renderer) {
 
   // === 外牆與天花結構（嚴格區分 shellFullWalls 與 shellCutawayOnly，杜絕踢腳板閃爍）===
   const shellGroup = new THREE.Group();
-  const shellFullWalls = new THREE.Group();
-  const shellCutawayOnly = new THREE.Group();
-  const shellHighTop = new THREE.Group();
-  const ceilingGroup = new THREE.Group();
+  const shellFullWalls = new THREE.Group(); shellFullWalls.name='FULL_SOUTH_WALL';
+  const shellCutawayOnly = new THREE.Group(); shellCutawayOnly.name='CUTAWAY_SOUTH';
+  const shellHighTop = new THREE.Group(); shellHighTop.name='HIGH_WINDOW_TOP';
+  const ceilingGroup = new THREE.Group(); ceilingGroup.name='CEILING';
   scene.add(shellGroup);
   scene.add(ceilingGroup);
 
@@ -854,6 +832,14 @@ export function buildRobotGymScene(renderer) {
   shellGroup.add(shellFullWalls);
 
   buildCeilingUtilities(ceilingGroup, SITE.width, SITE.depth, H, mat.alum, mat.darkMetal, mat.ledStrip);
+  // An actual room ceiling, service-light troughs and narrow panel reveals.
+  const ceilingMat=new THREE.MeshStandardMaterial({color:'#d5d8d6',roughness:.87});
+  const revealMat=new THREE.MeshStandardMaterial({color:'#a3acae',roughness:.92});
+  const ceilingTile=equipmentBox(2.97,.045,2.42);
+  for(let x=-7.5;x<=7.5;x+=3)for(let z=-6.125;z<=6.13;z+=2.45){
+    const tile=new THREE.Mesh(ceilingTile,ceilingMat);tile.position.set(x,H+.035,z);tile.receiveShadow=true;ceilingGroup.add(tile);
+  }
+  box(SITE.width,.02,SITE.depth,revealMat,0,H+.075,0,ceilingGroup,false,true);
   ceilingGroup.visible = false;
 
   // === 人行動線 (藍色實線通道 y = 0.015) ===
@@ -946,7 +932,8 @@ export function buildRobotGymScene(renderer) {
   box(0.148, 2.16, 0.04, mat.blackFrame, -4.85, 1.08, 6.05, z01);
   box(3.9, 2.9, 0.05, mat.glass, -6.8, 1.45, 3.95, z01, false, false);
   // 溫潤木格柵背牆 + 頂部暗藏燈槽
-  box(3.76, 3.1, 0.08, mat.woodSlat, -6.85, 1.55, 7.05, z01);
+  box(3.76,3.1,.058,mat.walnut,-6.85,1.55,7.061,z01);
+  for(let i=0;i<47;i++){const x=-8.68+i*.08;box(.048,3.08,.026,mat.walnut,x,1.55,7.004,z01,true,true);}
   box(3.76, 0.06, 0.2, mat.warmLed, -6.85, 3.08, 6.95, z01, false, false);
   // 懸浮展示櫃 (2.65 × 0.50 m) + 分隔櫃縫 + 下方暖色 LED
   box(2.65, 0.52, 0.5, mat.whiteCabinet, -6.85, 0.62, 6.72, z01);
@@ -965,7 +952,7 @@ export function buildRobotGymScene(renderer) {
   z01.add(miniArm.root);
   animState.robots.push({ ...miniArm, phase: 0.4, amp: 0.25 });
   registerURSlot(z01, [-7.65, 0.88, 6.72], Math.PI, 0.34, 0.4, 0.25, [0, -1.35, 1.65, -1.8, -1.57, 0]);
-  miniArm.urSlotIndex = urSlots.length - 1;
+  animState.robots.find(r => r.root === miniArm.root).urSlotIndex = urSlots.length - 1;
 
   // === Zone 02: 模擬訓練區 (10 席 = 5 排 × 2 席) ===
   const z02 = getZoneGroup('02');
@@ -978,7 +965,8 @@ export function buildRobotGymScene(renderer) {
         for (const lz of [-0.28, 0.28]) box(0.036, 0.72, 0.036, mat.darkMetal, rx + lx, 0.36, rz + lz, z02);
       }
       // 鍵盤 + 滑鼠 + 桌下 GPU 模擬工作站主機
-      box(0.36, 0.015, 0.12, mat.blackFrame, rx - 0.06, 0.77, rz + 0.14, z02, false, false);
+      box(.36,.015,.12,mat.blackFrame,rx-.06,.77,rz+.14,z02,false,true);
+      const keyTop=new THREE.Mesh(new THREE.PlaneGeometry(.345,.108),micro.key);keyTop.rotation.x=-Math.PI/2;keyTop.position.set(rx-.06,.7782,rz+.14);z02.add(keyTop);
       box(0.06, 0.02, 0.09, mat.darkMetal, rx + 0.22, 0.77, rz + 0.14, z02, false, false);
       box(0.21, 0.44, 0.46, mat.blackFrame, rx + 0.42, 0.22, rz - 0.04, z02);
       box(0.015, 0.28, 0.015, mat.cyanLed, rx + 0.42, 0.26, rz + 0.195, z02, false, false);
@@ -994,14 +982,16 @@ export function buildRobotGymScene(renderer) {
       // 五星腳人體工學網椅
       const ch = new THREE.Group();
       ch.position.set(rx, 0, rz + 0.52);
-      box(0.44, 0.055, 0.44, mat.blackFrame, 0, 0.46, 0, ch);
-      box(0.42, 0.48, 0.045, mat.darkMetal, 0, 0.74, 0.2, ch);
+      box(.44,.075,.44,micro.fabric,0,.46,0,ch);
+      const back=box(.42,.48,.048,micro.fabric,0,.74,.20,ch);back.rotation.x=-.08;
+      box(.37,.12,.036,mat.blackFrame,0,.64,.234,ch);
       for (const ax of [-0.24, 0.24]) box(0.04, 0.18, 0.26, mat.darkMetal, ax, 0.56, 0.02, ch);
       cyl(0.03, 0.03, 0.4, 12, mat.alum, 0, 0.23, 0, ch);
       for (let i = 0; i < 5; i++) {
         const a = (i / 5) * Math.PI * 2;
         const spoke = box(0.04, 0.03, 0.26, mat.blackFrame, Math.sin(a) * 0.12, 0.045, Math.cos(a) * 0.12, ch);
         spoke.rotation.y = a;
+        const wheel=cyl(.028,.028,.024,12,mat.blackFrame,Math.sin(a)*.247,.028,Math.cos(a)*.247,ch,false);wheel.rotation.z=Math.PI/2;
       }
       z02.add(ch);
     }
@@ -1070,9 +1060,9 @@ export function buildRobotGymScene(renderer) {
       animState.robots.push({ ...aL, phase: phaseOffset, amp: 0.28 });
       animState.robots.push({ ...aR, phase: phaseOffset + Math.PI, amp: 0.28 });
       registerURSlot(parent, [cx - 0.52, tableH + 0.05, cz], Math.PI / 2, 0.58, phaseOffset, 0.28, [0.15, -1.15, 1.75, -2.15, -1.57, 0]);
-      aL.urSlotIndex = urSlots.length - 1;
+      animState.robots.find(r => r.root === aL.root).urSlotIndex = urSlots.length - 1;
       registerURSlot(parent, [cx + 0.52, tableH + 0.05, cz], -Math.PI / 2, 0.58, phaseOffset + Math.PI, 0.28, [-0.15, -1.15, 1.75, -2.15, -1.57, 0]);
-      aR.urSlotIndex = urSlots.length - 1;
+      animState.robots.find(r => r.root === aR.root).urSlotIndex = urSlots.length - 1;
       box(0.24, 0.14, 0.22, mat.woodLight, cx, tableH + 0.1, cz, parent);
       box(0.34, 0.025, 0.3, mat.darkMetal, cx, tableH + 0.04, cz, parent);
     } else {
@@ -1082,7 +1072,7 @@ export function buildRobotGymScene(renderer) {
       parent.add(arm.root);
       animState.robots.push({ ...arm, phase: phaseOffset, amp: 0.34 });
       registerURSlot(parent, [cx, tableH + 0.05, cz - 0.25], 0, 0.62, phaseOffset, 0.34, [0, -1.25, 1.85, -2.15, -1.57, 0]);
-      arm.urSlotIndex = urSlots.length - 1;
+      animState.robots.find(r => r.root === arm.root).urSlotIndex = urSlots.length - 1;
       box(0.2, 0.12, 0.2, mat.safetyYellow, cx + 0.22, tableH + 0.09, cz + 0.22, parent);
     }
     addReachCircle(parent, cx, cz, 1.17);
@@ -1187,7 +1177,7 @@ export function buildRobotGymScene(renderer) {
     parent.add(arm.root);
     animState.robots.push({ ...arm, phase: phaseOffset, amp: 0.35 });
     registerURSlot(parent, [cx, 0.855, cz - 0.1], 0, 0.72, phaseOffset, 0.35, [0.1, -1.32, 1.82, -2.05, -1.57, 0]);
-    arm.urSlotIndex = urSlots.length - 1;
+    animState.robots.find(r => r.root === arm.root).urSlotIndex = urSlots.length - 1;
 
     for (const side of [-1, 1]) {
       box(0.68, 0.78, 0.92, mat.alum, cx + side * 0.74, 0.39, cz + 0.18, parent);
@@ -1247,7 +1237,9 @@ export function buildRobotGymScene(renderer) {
     }
     // 骨盆 + 胸甲軀幹 + 領口 + 呼吸燈條 + 背部電池組與安全吊掛背帶
     box(0.36, 0.15, 0.19, mat.robotJoint, 0, 0.89, 0, hum);
-    box(0.41, 0.42, 0.24, mat.humanoidBody, 0, 1.19, 0, hum);
+    const torso=new THREE.Mesh(equipmentBox(.41,.42,.24,.052),mat.humanoidBody);torso.position.set(0,1.19,0);torso.castShadow=true;torso.receiveShadow=true;hum.add(torso);
+    for(const sx of [-1,1]){box(.12,.22,.018,mat.robotJoint,sx*.13,1.15,.123,hum);box(.075,.19,.018,mat.humanoidBody,sx*.13,1.15,.138,hum);for(const yy of [1.08,1.22]){const bolt=cyl(.009,.009,.013,12,mat.alum,sx*.13,yy,.153,hum,false);bolt.rotation.x=Math.PI/2;}}
+    box(.22,.07,.19,mat.slotDark,0,.981,0,hum);
     box(0.34, 0.16, 0.26, mat.darkMetal, 0, 1.28, 0.01, hum);
     box(0.24, 0.032, 0.02, mat.cyanLed, 0, 1.3, 0.145, hum, false, false);
     box(0.26, 0.34, 0.14, mat.darkMetal, 0, 1.2, -0.17, hum);
@@ -1268,7 +1260,10 @@ export function buildRobotGymScene(renderer) {
       const el = cyl(0.042, 0.042, 0.09, 16, mat.robotJoint, 0, -0.29, 0, a);
       el.rotation.z = Math.PI / 2;
       cyl(0.038, 0.032, 0.24, 16, mat.humanoidBody, 0, -0.43, 0, a);
-      box(0.055, 0.09, 0.04, mat.darkMetal, 0, -0.58, 0, a);
+      box(.063,.075,.043,mat.darkMetal,0,-.567,0,a);
+      for(let i=0;i<4;i++){const x=-.023+i*.015;const f=box(.012,.043,.023,mat.humanoidBody,x,-.624,.003,a);f.rotation.x=.17;box(.011,.024,.017,mat.robotJoint,x,-.656,.01,a);}
+      const thumb=box(.015,.045,.028,mat.humanoidBody,side*.04,-.586,.009,a);thumb.rotation.z=side*.46;
+      const cap=cyl(.036,.036,.014,18,mat.alum,side*.048,-.29,0,a);cap.rotation.z=Math.PI/2;
       hum.add(a);
       return a;
     };
@@ -1363,11 +1358,19 @@ export function buildRobotGymScene(renderer) {
 
   // === Zone 12: 收納充電區 (2.80 × 1.40 m) ===
   const z12 = getZoneGroup('12');
-  box(0.95, 1.95, 0.56, mat.alum, 6.45, 0.975, 6.72, z12);
+  for(const xx of [6.005,6.895])for(const zz of [6.46,6.98])addTSlotProfile(z12,[xx,.025,zz],[xx,1.95,zz],.042,mat.alum,mat.slotDark);
+  for(const yy of [.095,1.95])box(.95,.03,.56,mat.darkMetal,6.45,yy,6.72,z12);
   for (let sh = 0; sh < 4; sh++) {
     const sy = 0.25 + sh * 0.45;
     box(0.92, 0.03, 0.58, mat.darkMetal, 6.45, sy, 6.72, z12);
-    for (let bi = -1; bi <= 1; bi++) box(0.24, 0.18, 0.36, sh % 2 === 0 ? mat.blueBin : mat.clearBox, 6.45 + bi * 0.29, sy + 0.11, 6.72, z12);
+    for(let bi=-1;bi<=1;bi++){
+      const bx=6.45+bi*.29,binMat=sh%2===0?mat.blueBin:mat.clearBox;
+      box(.24,.025,.36,binMat,bx,sy+.042,6.72,z12);
+      for(const dx of [-.108,.108])box(.024,.15,.36,binMat,bx+dx,sy+.115,6.72,z12);
+      box(.24,.15,.024,binMat,bx,sy+.115,6.888,z12);
+      box(.24,.083,.024,binMat,bx,sy+.085,6.552,z12);
+      box(.10,.022,.008,mat.slotDark,bx,sy+.11,6.536,z12,false,true);
+    }
   }
   box(0.86, 0.012, 0.92, mat.safetyYellow, 7.45, 0.016, 6.45, z12, false, true);
   box(0.72, 0.012, 0.78, mat.floor, 7.45, 0.021, 6.45, z12, false, true);
@@ -1449,7 +1452,7 @@ export function buildRobotGymScene(renderer) {
   updateAnimation(0);
 
   // 非同步升級為官方 Universal Robots UR10e 41K 三角面高精網格（與 showcase V5.0 同級）
-  loadUR10eAssets('./showcase/assets/ur10e/').then(() => {
+  const robotReady=loadUR10eAssets('./showcase/assets/ur10e/').then(() => {
     for (const r of animState.robots) {
       if (r.urSlotIndex === undefined) continue;
       const slot = urSlots[r.urSlotIndex];
@@ -1460,9 +1463,10 @@ export function buildRobotGymScene(renderer) {
       animState.urRobots.push({ ...ur, phase: slot.phase, amp: slot.amp });
       r.root.visible = false;
     }
-    const statusEl = document.getElementById('status');
-    if (statusEl) statusEl.textContent = '80.04 坪 (264.60 m²) · 9 台真實 UR10e 網格 · Showcase V5.0 級 PBR 已就緒';
+    updateAnimation(0);
+    return animState.urRobots.length;
   }).catch((err) => console.warn('UR10e fallback active:', err));
 
-  return { scene, zoneGroups, dimsGroup, ceilingGroup, setCutawayMode, applyZoneIsolation, updateAnimation };
+  const ready=Promise.all([surfaceReady,robotReady]);
+  return { scene, zoneGroups, dimsGroup, ceilingGroup, reflector, ready, setCutawayMode, applyZoneIsolation, updateAnimation };
 }

@@ -290,7 +290,7 @@ export const PRESET_VIEWS = {
   },
   entry: {
     name: '主入口視角',
-    pos: [-3.8, 1.68, 9.6],
+    pos: [-3.8, 1.68, 6.85],
     target: [-0.5, 1.35, 0.8]
   },
   amr: {

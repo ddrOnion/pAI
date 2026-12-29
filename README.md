@@ -1,10 +1,31 @@
 # RobotGym · Physical AI Training Center
 
-科學園區 **1,500 m²** Physical AI 數據採集與訓練中心的 Three.js 互動式 3D 比例模型。
+科學園區 Physical AI 數據採集與訓練中心的 Three.js 互動式 3D 比例模型。現行首頁為 A-01 **80.04 坪／264.60 m²（18 × 14.7 m）**，12 個功能區；原始 1,500 m² 規劃與獨立 V5 工站為歷史／參考版本。
 
 **線上瀏覽：** https://ddronion.github.io/pAI/
 
-## Features
+## A-01 寫實度升級（2026-12-29）
+ 
+- 保留 `data/layout-80ping.js` 的格局、尺寸、12 區視角及既有一鏡到底路徑。
+- 修正 UR10e 替換索引（確認 9 台官方高精網格）；修正模擬螢幕材質鍵值。
+- 重組完整 CC0 實掃微水泥色彩／法線／粗糙度貼圖，加入金屬掃描、木材與織物微結構、設備圓角及可辨識的局部細節。
+- 六盞室內實用光源、接地陰影、柔和 Fresnel 地板反射、室內自動顯示天花，以及深度感知的近場環境遮蔽／少量高光擴散。高畫質可關閉；這不是完整路徑追蹤或 GTA 6 遊戲引擎。
+- 若 WebGL 2 不可用，即自動切換與同模型對應的 Blender 靜態逐區導覽；也可主動點「離線渲染」或使用 `?stills=1`。靜態模式沒有即時幾何旋轉或一鏡到底。
+- `vendor/RoundedBoxGeometry.js` 為 Three.js r169 MIT 範例元件（見 THREE-LICENSE.txt）。貼圖來源見 `showcase/assets/ASSET-SOURCES.md`。
+
+### Reproduce A-01 stills
+
+```sh
+npm install --no-save @napi-rs/canvas
+node tools/export_tour.mjs /tmp/robotgym-tour
+blender -b -t 8 -P tools/render_tour.py -- /tmp/robotgym-tour /tmp/robotgym-stills overview top entry amr 01 02 03 04 05 06 07 08 09 10 11 12
+mkdir -p data/tour
+for f in /tmp/robotgym-stills/*.jpg; do python tools/finish_showcase_v5.py "$f" "data/tour/$(basename "$f")"; done
+```
+
+The stills use Cycles and the live A-01 model at a fixed simulation timestamp, with offline light/material approximation and edge-aware denoising.
+
+## Features (original 1,500 m² reference)
 
 - 50 × 30 公尺、九個功能分區，使用原始 Blender Mesh、材質、變換和文字 Mesh。
 - 12 組雙臂機器人採集工站、8 組人類示範工站，以及概念性人形／移動機器人。

@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#f5f7f7">
 <meta name="description" content="RobotGym Physical AI 80 坪（264.6 m²）機器人訓練場 · 18.0 × 14.7 m · 一鏡到底 3D 看房互動導覽">
 <title>RobotGym 80坪 | Physical AI 一鏡到底 3D 看房導覽</title>
-<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./style.css?v=realism-1">
 <link rel="icon" href="./favicon.svg" type="image/svg+xml">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 </head>
@@ -64,6 +64,7 @@
         <button data-view="top" class="view-btn" aria-pressed="false"><span>▦</span>平面</button>
         <button data-view="entry" class="view-btn" aria-pressed="false"><span>◫</span>主入口</button>
         <button data-view="amr" class="view-btn" aria-pressed="false"><span>◎</span>AMR 環道</button>
+        <a id="render-mode" class="view-btn render-mode" href="?stills=1">離線渲染</a>
       </div>
     </div>
 
@@ -79,7 +80,7 @@
         </div>
       </div>
 
-      <div class="viewport-badge"><span class="dot"></span> <span>80 坪 · 1:1 PBR 動態場景</span></div>
+      <div class="viewport-badge"><span class="dot"></span> <span id="viewport-mode">80 坪 · 1:1 PBR 動態場景</span></div>
 
       <!-- 2D 平面雷達小地圖 -->
       <div class="minimap" aria-label="平面導覽小地圖">
@@ -126,12 +127,13 @@
       </div>
 
       <div class="view-bottom">
-        <div class="gesture"><span>Space</span> 一鏡到底 <span>·</span> <span>←/→</span> 切區 <span>·</span> 拖曳環視</div>
+        <div class="gesture" id="gesture-hint"><span>Space</span> 一鏡到底 <span>·</span> <span>←/→</span> 切區 <span>·</span> 拖曳環視</div>
         <div class="toggles">
           <label><input id="toggle-labels" type="checkbox" checked><span></span>標籤</label>
           <label><input id="toggle-dims" type="checkbox"><span></span>尺寸線</label>
           <label><input id="toggle-walls" type="checkbox"><span></span>完整外牆</label>
-          <label><input id="toggle-ceiling" type="checkbox"><span></span>天花燈條</label>
+          <label><input id="toggle-ceiling" type="checkbox" checked><span></span>室內天花</label>
+          <label><input id="toggle-quality" type="checkbox" checked><span></span>電影畫質</label>
         </div>
       </div>
     </div>
@@ -143,6 +145,6 @@
   </div>
 </main>
 <noscript><div class="no-script">此互動場景需啟用 JavaScript。</div></noscript>
-<script type="module" src="./viewer.js"></script>
+<script type="module" src="./viewer.js?v=realism-1"></script>
 </body>
 </html>

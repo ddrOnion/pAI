@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { SITE, ZONES, ZONES_BY_NUMBER, PRESET_VIEWS } from './data/layout-80ping.js';
-import { buildRobotGymScene } from './scene-builder.js';
+import { buildRobotGymScene } from './scene-builder.js?v=realism-1';
+import { cinematicRenderer } from './realism.js?v=realism-1';
 
 const $ = (id) => document.getElementById(id);
 const mount = $('canvas-mount');
 const wrap = $('canvas-wrap');
 const markerLayer = $('markers');
 
-let renderer, camera, controls, world;
+let renderer, camera, controls, world, film;
+let offline=false, offlineImage=null, offlineKey=null;
 let selectedId = null;
 let isolated = false;
 let cutawayAuto = true;
@@ -104,7 +106,7 @@ function buildOneTakeTour() {
 
 function initRenderer() {
   renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.45));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.96;
@@ -113,7 +115,7 @@ function initRenderer() {
   renderer.domElement.setAttribute('aria-label', 'RobotGym 80 坪互動式 3D 場域');
   mount.appendChild(renderer.domElement);
 
-  camera = new THREE.PerspectiveCamera(48, 1, 0.25, 160);
+  camera = new THREE.PerspectiveCamera(48, 1, 0.08, 160);
   camera.position.set(...PRESET_VIEWS.overview.pos);
 
   controls = new OrbitControls(camera, renderer.domElement);
@@ -134,6 +136,8 @@ function initRenderer() {
   });
 
   world = buildRobotGymScene(renderer);
+  try {film = cinematicRenderer(renderer);} catch (e) {console.warn('Standard render fallback',e);}
+  world.ready.then(([,count])=>{if(!offline)$('status').textContent=`80.04 坪 · 12 區 · ${count??0} 台 UR10e 高精網格 · 即時 PBR`;});
 
   const resize = () => {
     const w = Math.max(wrap.clientWidth, 1);
@@ -141,6 +145,7 @@ function initRenderer() {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
+    film?.resize();
   };
   new ResizeObserver(resize).observe(wrap);
   resize();
@@ -251,6 +256,7 @@ function updateMiniMap() {
 }
 
 function startGlide(endPos, endTarget, duration = 1.25) {
+  if(offline){camera.position.set(...endPos);controls.target.set(...endTarget);controls.update();return;}
   glide = {
     startPos: camera.position.clone(),
     endPos: new THREE.Vector3(...endPos),
@@ -313,6 +319,7 @@ function goToZone(id) {
   }
   selectZoneUI(z);
   startGlide(z.camera.pos, z.camera.target, 1.35);
+  if(offline)showOfflineView(z.id);
   document.querySelectorAll('.view-btn').forEach((b) => {
     b.classList.remove('active');
     b.setAttribute('aria-pressed', 'false');
@@ -327,6 +334,7 @@ function setPresetView(name) {
     selectZoneUI(null);
   }
   startGlide(v.pos, v.target, 1.15);
+  if(offline)showOfflineView(name);
   $('view-current').textContent = v.name;
   document.querySelectorAll('.view-btn').forEach((el) => {
     const on = el.dataset.view === name;
@@ -345,7 +353,7 @@ function setTourActive(active) {
   btn.setAttribute('aria-pressed', String(active));
   btn.innerHTML = active
     ? '<span>■</span> 停止導覽'
-    : '<span>▶</span> 一鏡到底 3D 看房';
+    : offline?'<span>▶</span> 逐區影像導覽':'<span>▶</span> 一鏡到底 3D 看房';
   bar.classList.toggle('visible', active);
   if (active) {
     glide = null;
@@ -355,7 +363,7 @@ function setTourActive(active) {
     world.applyZoneIsolation(null, false);
     if (tour.progress >= 0.995) tour.progress = 0;
     $('tour-play-icon').textContent = '❚❚';
-    $('view-current').textContent = '一鏡到底導覽中';
+    $('view-current').textContent = offline?'逐區影像導覽中':'一鏡到底導覽中';
     document.querySelectorAll('.view-btn').forEach((b) => {
       b.classList.remove('active');
       b.setAttribute('aria-pressed', 'false');
@@ -369,7 +377,7 @@ function setTourPaused(paused) {
   tour.paused = paused;
   tour.lastTick = performance.now();
   $('tour-play-icon').textContent = paused ? '▶' : '❚❚';
-  $('view-current').textContent = paused ? '導覽已暫停' : '一鏡到底導覽中';
+  $('view-current').textContent = paused ? '導覽已暫停' : offline?'逐區影像導覽中':'一鏡到底導覽中';
 }
 
 function renderTourTicks() {
@@ -409,6 +417,13 @@ function applyTourPose(u) {
 
   // 找出目前對應分區並同步字幕卡
   const hit = tour.stops.find((s) => t >= s.u - 0.012 && t <= s.endU + 0.01);
+  if(offline){
+    const stop=hit||tour.stops.filter(s=>s.u<=t).at(-1);
+    const zone=t<tour.stops[0].u-.012||t>tour.stops.at(-1).endU+.02?null:stop?.zone;
+    showOfflineView(zone?.id||'overview');
+    if(selectedId!==(zone?.id||null))selectZoneUI(zone||null);
+    return;
+  }
   if (hit && selectedId !== hit.zone.id) {
     selectZoneUI(hit.zone);
     $('view-current').textContent = `導覽 · ${hit.zone.id} ${hit.zone.title}`;
@@ -456,7 +471,7 @@ function animate() {
   const elapsed = clock.getElapsedTime();
 
   // 更新機器人、AMR、轉台與人形微動畫
-  world.updateAnimation(elapsed);
+  if(!offline)world.updateAnimation(elapsed);
 
   // 一鏡到底導覽播放
   if (tour.active && !tour.paused) {
@@ -483,12 +498,17 @@ function animate() {
   controls.update();
 
   // 自動剖切：鏡頭低於 3.6m 進入室內看房時顯示完整牆面與玻璃門框，高空鳥瞰自動剖切
-  if (cutawayAuto) {
-    world.setCutawayMode(camera.position.y > 3.9);
+  if(!offline){
+    const cut=camera.position.y>3.9;
+    if (cutawayAuto) world.setCutawayMode(cut);
+    world.ceilingGroup.visible=$('toggle-ceiling').checked&&!cut;
+    const quality=$('toggle-quality').checked;
+    if(world.reflector)world.reflector.visible=quality&&!cut&&!!film;
+    if(film&&quality){
+      try{film.render(world.scene,camera);}catch(e){console.warn('Disabling cinematic pass',e);film.dispose();film=null;renderer.setRenderTarget(null);renderer.render(world.scene,camera);}
+    }else renderer.render(world.scene,camera);
+    updateOverlays();
   }
-
-  renderer.render(world.scene, camera);
-  updateOverlays();
   updateMiniMap();
 }
 
@@ -574,16 +594,42 @@ function bindEvents() {
   });
 }
 
+function showOfflineView(key){
+  if(key===offlineKey)return;
+  offlineKey=key;
+  offlineImage.alt=key==='overview'?'80 坪全場鳥瞰':(ZONES.find(z=>z.id===key)?.title||PRESET_VIEWS[key]?.name||'場景預覽');
+  offlineImage.src='./data/tour/preview-'+key+'.jpg';
+}
+function initOffline(){
+  offline=true;try{renderer?.dispose();}catch{}
+  mount.replaceChildren();
+  offlineImage=new Image();offlineImage.className='offline-frame';mount.appendChild(offlineImage);
+  offlineImage.onerror=()=>{if(offlineKey!=='overview')showOfflineView('overview');};
+  camera=new THREE.PerspectiveCamera(48,1,.08,160);camera.position.set(...PRESET_VIEWS.overview.pos);
+  controls={target:new THREE.Vector3(...PRESET_VIEWS.overview.target),update(){camera.lookAt(this.target);camera.updateMatrixWorld(true);}};
+  controls.update();
+  world={applyZoneIsolation(){},setCutawayMode(){},dimsGroup:{},ceilingGroup:{}};
+  showOfflineView('overview');
+  for(const id of ['toggle-labels','toggle-dims','toggle-walls','toggle-ceiling','toggle-quality','zoom-in','zoom-out','isolate'])$(id).disabled=true;
+  $('btn-tour').innerHTML='<span>▶</span> 逐區影像導覽';
+  $('render-mode').href='./';$('render-mode').textContent='即時 3D';
+  $('viewport-mode').textContent='80 坪 · Blender 離線渲染';
+  $('gesture-hint').textContent='Space 播放 · ←/→ 切區';
+  $('status').textContent='Blender 離線渲染 · 逐區影像導覽；即時一鏡到底需 WebGL 2';
+  // Preload the other images after the first paint.
+  setTimeout(()=>{for(const key of [...Object.keys(PRESET_VIEWS),...ZONES.map(z=>z.id)]){const pic=new Image();pic.src='./data/tour/preview-'+key+'.jpg';}},1200);
+}
+if(new URLSearchParams(location.search).get('stills')==='1')initOffline();
+else try {initRenderer();} catch(err){console.warn('WebGL unavailable, using exact-model stills',err);initOffline();}
 try {
-  initRenderer();
   renderSidebarZones();
-  createMarkers();
+  if(!offline)createMarkers();
   renderMiniMap();
   buildOneTakeTour();
   renderTourTicks();
   bindEvents();
   $('loading').hidden = true;
-  $('status').textContent = '80.04 坪 (264.60 m²) · 12 功能分區 · 動態 PBR 場景已就緒';
+  if(!offline)$('status').textContent = '80.04 坪 · 12 區 · 電影畫質 PBR 場景載入中';
   animate();
 } catch (err) {
   console.error(err);
