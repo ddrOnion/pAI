@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RGBELoader } from './vendor/RGBELoader.js';
 import { Reflector } from './vendor/Reflector.js';
 import { SITE, ZONES } from './data/layout-80ping.js';
+import { loadUR10eAssets, createUR10eInstance } from './ur10e-loader.js';
 
 /**
  * 產生程式化 PBR 貼圖（零外部依賴，離線可用）
@@ -624,7 +625,17 @@ export function buildRobotGymScene(renderer) {
     return zoneGroups.get(id);
   };
 
-  const animState = { robots: [], amrs: [], amrCurve: null, turntable: null, scanRing: null, humanoids: [], rackLeds: [] };
+  const urMats = [
+    new THREE.MeshPhysicalMaterial({ color: '#d4d8d7', metalness: 0.72, roughness: 0.28, clearcoat: 0.16, clearcoatRoughness: 0.38, envMapIntensity: 1.4 }),
+    new THREE.MeshPhysicalMaterial({ color: '#70a9c8', metalness: 0.14, roughness: 0.38, clearcoat: 0.42, clearcoatRoughness: 0.22, envMapIntensity: 1.3 }),
+    new THREE.MeshPhysicalMaterial({ color: '#5f676a', metalness: 0.56, roughness: 0.38, clearcoat: 0.16, envMapIntensity: 1.35 }),
+    new THREE.MeshStandardMaterial({ color: '#1f2326', metalness: 0.08, roughness: 0.74, envMapIntensity: 1.0 })
+  ];
+  const animState = { robots: [], urRobots: [], amrs: [], amrCurve: null, turntable: null, scanRing: null, humanoids: [], rackLeds: [] };
+  const urSlots = [];
+  const registerURSlot = (parent, pos, rotY, scale, phase, amp, basePose) => {
+    urSlots.push({ parent, pos, rotY, scale, phase, amp, basePose });
+  };
 
   const box = (w, h, d, material, x, y, z, parent, cast = true, receive = true) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
@@ -869,12 +880,14 @@ export function buildRobotGymScene(renderer) {
   const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.44, 1.37), mat.screenGlow);
   screenMesh.position.set(-6.85, 1.72, 6.935); screenMesh.rotation.y = Math.PI;
   z01.add(screenMesh);
-  // 壓克力玻璃罩展示縮尺機械臂
+  // 壓克力玻璃罩展示縮尺機械臂（載入後自動替換為真實 UR10e 網格）
   box(0.56, 0.56, 0.56, mat.glassClear, -7.65, 1.16, 6.72, z01, false, false);
   const miniArm = createRobotArm(0.45, mat.robotWhite, mat.robotJoint, mat.tealAccent, mat.cameraLens);
   miniArm.root.position.set(-7.65, 0.88, 6.72);
   z01.add(miniArm.root);
   animState.robots.push({ ...miniArm, phase: 0.4, amp: 0.25 });
+  registerURSlot(z01, [-7.65, 0.88, 6.72], Math.PI, 0.34, 0.4, 0.25, [0, -1.35, 1.65, -1.8, -1.57, 0]);
+  miniArm.urSlotIndex = urSlots.length - 1;
 
   // === Zone 02: 模擬訓練區 (10 席 = 5 排 × 2 席) ===
   const z02 = getZoneGroup('02');
@@ -974,6 +987,10 @@ export function buildRobotGymScene(renderer) {
       parent.add(aR.root);
       animState.robots.push({ ...aL, phase: phaseOffset, amp: 0.28 });
       animState.robots.push({ ...aR, phase: phaseOffset + Math.PI, amp: 0.28 });
+      registerURSlot(parent, [cx - 0.52, tableH + 0.03, cz], Math.PI / 2, 0.58, phaseOffset, 0.28, [0.15, -1.15, 1.75, -2.15, -1.57, 0]);
+      aL.urSlotIndex = urSlots.length - 1;
+      registerURSlot(parent, [cx + 0.52, tableH + 0.03, cz], -Math.PI / 2, 0.58, phaseOffset + Math.PI, 0.28, [-0.15, -1.15, 1.75, -2.15, -1.57, 0]);
+      aR.urSlotIndex = urSlots.length - 1;
       box(0.24, 0.14, 0.22, mat.woodLight, cx, tableH + 0.1, cz, parent);
       box(0.32, 0.025, 0.28, mat.darkMetal, cx, tableH + 0.04, cz, parent);
     } else {
@@ -981,6 +998,8 @@ export function buildRobotGymScene(renderer) {
       arm.root.position.set(cx, tableH + 0.03, cz - 0.25);
       parent.add(arm.root);
       animState.robots.push({ ...arm, phase: phaseOffset, amp: 0.34 });
+      registerURSlot(parent, [cx, tableH + 0.03, cz - 0.25], 0, 0.62, phaseOffset, 0.34, [0, -1.25, 1.85, -2.15, -1.57, 0]);
+      arm.urSlotIndex = urSlots.length - 1;
       box(0.2, 0.12, 0.2, mat.safetyYellow, cx + 0.22, tableH + 0.09, cz + 0.22, parent);
     }
     addReachCircle(parent, cx, cz, 1.17);
@@ -1064,6 +1083,8 @@ export function buildRobotGymScene(renderer) {
     arm.root.position.set(cx, 0.82, cz - 0.1);
     parent.add(arm.root);
     animState.robots.push({ ...arm, phase: phaseOffset, amp: 0.35 });
+    registerURSlot(parent, [cx, 0.82, cz - 0.1], 0, 0.72, phaseOffset, 0.35, [0.1, -1.32, 1.82, -2.05, -1.57, 0]);
+    arm.urSlotIndex = urSlots.length - 1;
 
     for (const side of [-1, 1]) {
       box(0.68, 0.78, 0.92, mat.alum, cx + side * 0.74, 0.39, cz + 0.18, parent);
@@ -1251,10 +1272,23 @@ export function buildRobotGymScene(renderer) {
       }
     }
     for (const r of animState.robots) {
+      if (!r.root.visible) continue;
       const p = t * 1.15 + r.phase;
       r.turret.rotation.y = Math.sin(p * 0.7) * r.amp;
       r.upperPivot.rotation.z = -0.32 + Math.sin(p) * 0.22;
       r.forePivot.rotation.z = 0.68 + Math.cos(p * 1.2) * 0.26;
+    }
+    for (const ur of animState.urRobots) {
+      const p = t * 1.05 + ur.phase;
+      const b = ur.basePose;
+      ur.applyPose([
+        b[0] + Math.sin(p * 0.65) * ur.amp,
+        b[1] + Math.sin(p) * 0.18,
+        b[2] + Math.cos(p * 1.1) * 0.22,
+        b[3] + Math.sin(p * 0.9) * 0.16,
+        b[4],
+        b[5] + Math.sin(p * 0.8) * 0.35
+      ]);
     }
     if (animState.turntable) animState.turntable.rotation.y = t * 0.85;
     if (animState.scanRing) animState.scanRing.position.y = 0.72 + (Math.sin(t * 2.1) * 0.5 + 0.5) * 0.62;
@@ -1279,5 +1313,22 @@ export function buildRobotGymScene(renderer) {
 
   setCutawayMode(true);
   updateAnimation(0);
+
+  // 非同步升級為官方 Universal Robots UR10e 41K 三角面高精網格（與 showcase V5.0 同級）
+  loadUR10eAssets('./showcase/assets/ur10e/').then(() => {
+    for (const r of animState.robots) {
+      if (r.urSlotIndex === undefined) continue;
+      const slot = urSlots[r.urSlotIndex];
+      const ur = createUR10eInstance(slot.scale, urMats, slot.basePose);
+      ur.root.position.set(...slot.pos);
+      ur.root.rotation.y = slot.rotY;
+      slot.parent.add(ur.root);
+      animState.urRobots.push({ ...ur, phase: slot.phase, amp: slot.amp });
+      r.root.visible = false;
+    }
+    const statusEl = document.getElementById('status');
+    if (statusEl) statusEl.textContent = '80.04 坪 (264.60 m²) · 9 台真實 UR10e 網格 · Showcase V5.0 級 PBR 已就緒';
+  }).catch((err) => console.warn('UR10e fallback active:', err));
+
   return { scene, zoneGroups, dimsGroup, ceilingGroup, setCutawayMode, applyZoneIsolation, updateAnimation };
 }

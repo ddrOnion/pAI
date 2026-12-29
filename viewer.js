@@ -299,6 +299,8 @@ function selectZoneUI(z) {
     $('cap-title').textContent = z.title;
     $('cap-en').textContent = `${z.en} · ${z.dimText}`;
     $('cap-list').innerHTML = z.bullets.map((t) => `<li>${t}</li>`).join('');
+    const linkEl = $('cap-showcase-link');
+    if (linkEl) linkEl.hidden = !(z.id === '04' || z.id === '06' || z.id === '07');
     hud.classList.add('visible');
   }
 }
