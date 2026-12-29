@@ -107,13 +107,13 @@ function initRenderer() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 0.96;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.domElement.setAttribute('aria-label', 'RobotGym 80 坪互動式 3D 場域');
   mount.appendChild(renderer.domElement);
 
-  camera = new THREE.PerspectiveCamera(50, 1, 0.12, 160);
+  camera = new THREE.PerspectiveCamera(48, 1, 0.25, 160);
   camera.position.set(...PRESET_VIEWS.overview.pos);
 
   controls = new OrbitControls(camera, renderer.domElement);

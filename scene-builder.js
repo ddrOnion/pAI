@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { RGBELoader } from './vendor/RGBELoader.js';
+import { Reflector } from './vendor/Reflector.js';
 import { SITE, ZONES } from './data/layout-80ping.js';
 
 /**
@@ -387,7 +389,7 @@ export function buildRobotGymScene(renderer) {
     robotJoint: new THREE.MeshStandardMaterial({ color: '#303b45', roughness: 0.4, metalness: 0.55 }),
     tealAccent: new THREE.MeshStandardMaterial({ color: '#0d9488', roughness: 0.35, metalness: 0.25 }),
     safetyYellow: new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.42, metalness: 0.12 }),
-    bluePath: new THREE.MeshBasicMaterial({ color: '#2b86c5', transparent: true, opacity: 0.26 }),
+    bluePath: new THREE.MeshBasicMaterial({ color: '#2b86c5', transparent: true, opacity: 0.24, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
     blueLine: new THREE.MeshBasicMaterial({ color: '#1e6fa8', transparent: true, opacity: 0.72 }),
     yellowLine: new THREE.MeshBasicMaterial({ color: '#e0a512' }),
     breadboard: new THREE.MeshStandardMaterial({ map: tex.breadboard, roughness: 0.45, metalness: 0.55 }),
@@ -466,33 +468,109 @@ export function buildRobotGymScene(renderer) {
     return m;
   };
 
-  // === 外部基底與 18 × 14.7 m 場地地板 ===
+  // === 外部基底與 18 × 14.7 m 場地地板（嚴格分層避免任何 Z-fighting）===
   const outside = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), mat.groundOutside);
   outside.rotation.x = -Math.PI / 2;
-  outside.position.y = -0.14;
+  outside.position.y = -0.18;
   outside.receiveShadow = true;
   scene.add(outside);
 
-  const plinth = new THREE.Mesh(new THREE.BoxGeometry(SITE.width + 0.52, 0.14, SITE.depth + 0.52), mat.wallCap);
-  plinth.position.y = -0.07;
+  // plinth 頂面 = -0.04（完全低於 floorSlab 底面 -0.04，絕不共面閃爍）
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(SITE.width + 0.56, 0.14, SITE.depth + 0.56), mat.wallCap);
+  plinth.position.y = -0.11;
   plinth.receiveShadow = true;
   scene.add(plinth);
 
-  const floorSlab = new THREE.Mesh(new THREE.BoxGeometry(SITE.width, 0.04, SITE.depth), mat.floor);
-  floorSlab.position.y = -0.02;
+  // 平面鏡面反射層（微弱半透明疊合，呈現拋光環氧地坪擬真倒影）
+  const reflector = new Reflector(new THREE.PlaneGeometry(SITE.width, SITE.depth), {
+    clipBias: 0.004,
+    textureWidth: 512,
+    textureHeight: 512,
+    color: 0x9aa6ad
+  });
+  reflector.rotation.x = -Math.PI / 2;
+  reflector.position.y = -0.001;
+  scene.add(reflector);
+
+  // 主地板 slab（頂面 y = 0.000，半透明 blend 讓下方 Reflector 呈現真實倒影）
+  const floorMat = new THREE.MeshPhysicalMaterial({
+    map: tex.concreteColor,
+    roughnessMap: tex.concreteRough,
+    roughness: 0.42,
+    metalness: 0.06,
+    clearcoat: 0.35,
+    clearcoatRoughness: 0.28,
+    transparent: true,
+    opacity: 0.86,
+    envMapIntensity: 1.15
+  });
+  const floorSlab = new THREE.Mesh(new THREE.PlaneGeometry(SITE.width, SITE.depth), floorMat);
+  floorSlab.rotation.x = -Math.PI / 2;
+  floorSlab.position.y = 0.0;
   floorSlab.receiveShadow = true;
   scene.add(floorSlab);
 
-  // 分區淡色地坪底墊（方便俯視辨識各區）
+  // 載入倉庫內建 Poly Haven 實拍 2K/4K 混凝土地坪貼圖 + 實拍 HDRI 環境光
+  const texLoader = new THREE.TextureLoader();
+  const setupTile = (t, isColor) => {
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(9, 7.35);
+    t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    if (isColor) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  texLoader.load('./showcase/assets/surfaces/floor-color-00.webp', (t) => {
+    floorMat.map = setupTile(t, true);
+    floorMat.needsUpdate = true;
+  });
+  texLoader.load('./showcase/assets/surfaces/floor-normal-00.webp', (t) => {
+    floorMat.normalMap = setupTile(t, false);
+    floorMat.normalScale = new THREE.Vector2(0.55, 0.55);
+    floorMat.needsUpdate = true;
+  });
+  texLoader.load('./showcase/assets/surfaces/floor-rough-00.webp', (t) => {
+    floorMat.roughnessMap = setupTile(t, false);
+    floorMat.roughness = 0.62;
+    floorMat.needsUpdate = true;
+  });
+  // 載入實拍金屬機櫃 PBR 貼圖（套用至深色機櫃與工業結構）
+  texLoader.load('./showcase/assets/surfaces/cabinet-normal.webp', (t) => {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(2, 2);
+    mat.darkMetal.normalMap = t;
+    mat.darkMetal.normalScale = new THREE.Vector2(0.35, 0.35);
+    mat.darkMetal.needsUpdate = true;
+  });
+  // 載入實拍 Poly Haven Workshop HDRI，顯著提升金屬、玻璃與塗裝反射擬真度
+  new RGBELoader().load('./showcase/assets/surfaces/workshop.hdr', (hdrTex) => {
+    hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
+    const envRT = pmrem.fromEquirectangular(hdrTex);
+    scene.environment = envRT.texture;
+    hdrTex.dispose();
+    pmrem.dispose();
+  });
+
+  // 分區淡色地坪底墊（嚴格 y = 0.008 + polygonOffset 避免閃爍）
   for (const z of ZONES) {
-    if (z.id === '08') continue; // AMR loop uses dashed track instead
+    if (z.id === '08') continue;
     const [x0, x1, z0, z1] = z.rect;
     const pad = new THREE.Mesh(
       new THREE.PlaneGeometry(x1 - x0, z1 - z0),
-      new THREE.MeshBasicMaterial({ color: z.color, transparent: true, opacity: 0.085, depthWrite: false })
+      new THREE.MeshBasicMaterial({
+        color: z.color,
+        transparent: true,
+        opacity: 0.08,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -2
+      })
     );
     pad.rotation.x = -Math.PI / 2;
-    pad.position.set((x0 + x1) / 2, 0.004, (z0 + z1) / 2);
+    pad.position.set((x0 + x1) / 2, 0.008, (z0 + z1) / 2);
     getZoneGroup(z.id).add(pad);
   }
 
@@ -567,20 +645,25 @@ export function buildRobotGymScene(renderer) {
   }
   ceilingGroup.visible = false; // 預設剖切無遮擋，方便鳥瞰；看房可開啟
 
-  // === 人行動線 (藍色實線通道) ===
+  // === 人行動線 (藍色實線通道，嚴格 y = 0.015 平貼，零重疊) ===
   const pathsGroup = new THREE.Group();
   pathsGroup.name = 'PedestrianPaths';
   scene.add(pathsGroup);
-  // 入口直行 → 轉折往北側採集區 & 往東貫穿全場
-  box(0.95, 0.008, 3.6, mat.bluePath, -3.8, 0.007, 5.4, pathsGroup, false, true);
-  box(12.6, 0.008, 0.9, mat.bluePath, 1.2, 0.007, 3.65, pathsGroup, false, true);
-  box(0.85, 0.008, 7.6, mat.bluePath, 4.78, 0.007, -0.1, pathsGroup, false, true);
-  box(9.6, 0.008, 0.78, mat.bluePath, -0.4, 0.007, -3.35, pathsGroup, false, true);
+  const addPathStrip = (w, d, x, z) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat.bluePath);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.015, z);
+    pathsGroup.add(m);
+  };
+  addPathStrip(0.95, 3.3, -3.8, 5.6);
+  addPathStrip(12.6, 0.88, 1.2, 3.65);
+  addPathStrip(0.84, 6.75, 4.78, -0.05);
+  addPathStrip(9.6, 0.78, -0.4, -3.35);
 
-  // === Zone 08: AMR 測試環道 (8.40 × 5.10 m 黃色虛線) ===
+  // === Zone 08: AMR 測試環道 (8.40 × 5.10 m 黃色虛線，y = 0.028) ===
   const z08 = getZoneGroup('08');
   const loop = SITE.amrLoop;
-  const loopPts = buildRoundedRectPoints(loop.x0, loop.x1, loop.z0, loop.z1, loop.cornerRadius, 0.02);
+  const loopPts = buildRoundedRectPoints(loop.x0, loop.x1, loop.z0, loop.z1, loop.cornerRadius, 0.028);
   const amrCurve = new THREE.CatmullRomCurve3(loopPts.slice(0, -1), true, 'centripetal', 0.25);
   animState.amrCurve = amrCurve;
 
@@ -593,8 +676,8 @@ export function buildRobotGymScene(renderer) {
   z08.add(trackLine);
 
   // 內外輔助細線
-  const innerPts = buildRoundedRectPoints(loop.x0 + 0.34, loop.x1 - 0.34, loop.z0 + 0.34, loop.z1 - 0.34, Math.max(0.4, loop.cornerRadius - 0.34), 0.015);
-  const outerPts = buildRoundedRectPoints(loop.x0 - 0.34, loop.x1 + 0.34, loop.z0 - 0.34, loop.z1 + 0.34, loop.cornerRadius + 0.34, 0.015);
+  const innerPts = buildRoundedRectPoints(loop.x0 + 0.34, loop.x1 - 0.34, loop.z0 + 0.34, loop.z1 - 0.34, Math.max(0.4, loop.cornerRadius - 0.34), 0.024);
+  const outerPts = buildRoundedRectPoints(loop.x0 - 0.34, loop.x1 + 0.34, loop.z0 - 0.34, loop.z1 + 0.34, loop.cornerRadius + 0.34, 0.024);
   for (const pts of [innerPts, outerPts]) {
     z08.add(new THREE.Line(
       new THREE.BufferGeometry().setFromPoints(pts),
@@ -694,7 +777,7 @@ export function buildRobotGymScene(renderer) {
     const pts = [];
     for (let i = 0; i <= 48; i++) {
       const a = (i / 48) * Math.PI * 2;
-      pts.push(new THREE.Vector3(x + Math.cos(a) * radius, 0.015, z + Math.sin(a) * radius));
+      pts.push(new THREE.Vector3(x + Math.cos(a) * radius, 0.028, z + Math.sin(a) * radius));
     }
     const line = new THREE.Line(
       new THREE.BufferGeometry().setFromPoints(pts),
@@ -843,12 +926,12 @@ export function buildRobotGymScene(renderer) {
 
   // === Zone 09: 人形機器人測試區 (3.30 × 5.80 m) ===
   const z09 = getZoneGroup('09');
-  // 黃色地坪安全框線
+  // 黃色地坪安全框線（嚴格位於 y = 0.022，高於藍色人行動線與區墊）
   const hEdges = [
-    [3.3, 0.015, 0.12, 7.1, 0.01, -2.85],
-    [3.3, 0.015, 0.12, 7.1, 0.01, 2.95],
-    [0.12, 0.015, 5.8, 5.45, 0.01, 0.05],
-    [0.12, 0.015, 5.8, 8.75, 0.01, 0.05]
+    [3.3, 0.012, 0.12, 7.1, 0.022, -2.85],
+    [3.3, 0.012, 0.12, 7.1, 0.022, 2.95],
+    [0.12, 0.012, 5.8, 5.45, 0.022, 0.05],
+    [0.12, 0.012, 5.8, 8.75, 0.022, 0.05]
   ];
   for (const [w, h, d, x, y, z] of hEdges) box(w, h, d, mat.safetyYellow, x, y, z, z09, false, true);
 
@@ -988,9 +1071,9 @@ export function buildRobotGymScene(renderer) {
       box(0.24, 0.18, 0.36, sh % 2 === 0 ? mat.blueBin : mat.clearBox, 6.45 + bi * 0.29, sy + 0.11, 6.72, z12);
     }
   }
-  // 黃色 AMR 地坪回充區
-  box(0.86, 0.015, 0.92, mat.safetyYellow, 7.45, 0.01, 6.45, z12, false, true);
-  box(0.72, 0.018, 0.78, mat.floor, 7.45, 0.013, 6.45, z12, false, true);
+  // 黃色 AMR 地坪回充區（嚴格分層：外框頂面 0.022，內墊頂面 0.027）
+  box(0.86, 0.012, 0.92, mat.safetyYellow, 7.45, 0.016, 6.45, z12, false, true);
+  box(0.72, 0.012, 0.78, mat.floor, 7.45, 0.021, 6.45, z12, false, true);
   box(0.54, 0.34, 0.16, mat.darkMetal, 7.45, 0.17, 6.95, z12);
   box(0.18, 0.04, 0.03, mat.greenLed, 7.45, 0.28, 6.86, z12);
   // 雙門通風電池充電櫃
