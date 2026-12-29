@@ -34,21 +34,47 @@ function makeCanvasTexture(width, height, drawFn, { repeat = [1, 1], colorSpace 
 }
 
 function createTextures() {
-  // 1. 拋光淺灰混凝土地坪（載入真實 Poly Haven 前之備援貼圖）
+  // 1. 溫潤拋光淺灰微水泥地坪（對齊 PPTX 室內渲染主調）
   const concreteColor = makeCanvasTexture(512, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#c8cfd2';
+    ctx.fillStyle = '#c4c0b9';
     ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 6000; i++) {
+    for (let i = 0; i < 6500; i++) {
       const x = Math.random() * w;
       const y = Math.random() * h;
-      const v = 186 + Math.floor(Math.random() * 28);
-      ctx.fillStyle = `rgba(${v},${v + 2},${v + 4},0.22)`;
-      ctx.fillRect(x, y, 2 + Math.random() * 4, 2 + Math.random() * 4);
+      const v = 182 + Math.floor(Math.random() * 26);
+      ctx.fillStyle = `rgba(${v + 2},${v},${v - 4},0.20)`;
+      ctx.fillRect(x, y, 2 + Math.random() * 5, 2 + Math.random() * 5);
     }
-    ctx.strokeStyle = 'rgba(130,142,148,0.28)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(1, 1, w - 2, h - 2);
   }, { repeat: [6, 5] });
+
+  // 1b. 模組化建築牆板（對齊 PPTX 淺暖白板材與細緻垂直/水平接縫）
+  const wallPanel = makeCanvasTexture(512, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#eae8e3';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(130, 128, 122, 0.34)';
+    ctx.lineWidth = 2;
+    for (let x = 0; x <= w; x += 128) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.moveTo(0, h * 0.62); ctx.lineTo(w, h * 0.62); ctx.stroke();
+  }, { repeat: [5, 1] });
+
+  // 1c. 溫潤胡桃木護牆板 / 櫥櫃木紋
+  const walnutWood = makeCanvasTexture(512, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#8b6443';
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 140; i++) {
+      const y = Math.random() * h;
+      const alpha = 0.06 + Math.random() * 0.1;
+      ctx.fillStyle = i % 2 === 0 ? `rgba(55,34,18,${alpha})` : `rgba(182,138,96,${alpha})`;
+      ctx.fillRect(0, y, w, 1 + Math.random() * 3);
+    }
+    ctx.strokeStyle = 'rgba(50,30,15,0.22)';
+    ctx.lineWidth = 2;
+    for (let x = 0; x < w; x += 128) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    }
+  }, { repeat: [3, 1] });
 
   const concreteRough = makeCanvasTexture(256, 256, (ctx, w, h) => {
     ctx.fillStyle = '#8b8b8b';
@@ -270,7 +296,7 @@ function createTextures() {
     ctx.fillRect(190, 98, 38, 10);
   });
 
-  return { concreteColor, concreteRough, woodSlat, woodBump, brushedAlum, breadboard, rackFront, raisedFloor, checkerboard, showcaseScreen, simMonitor };
+  return { concreteColor, concreteRough, wallPanel, walnutWood, woodSlat, woodBump, brushedAlum, breadboard, rackFront, raisedFloor, checkerboard, showcaseScreen, simMonitor };
 }
 
 function createRoomEnvironment(renderer) {
@@ -444,7 +470,9 @@ export function buildRobotGymScene(renderer) {
   const mat = {
     floor: new THREE.MeshStandardMaterial({ map: tex.concreteColor, roughnessMap: tex.concreteRough, roughness: 0.52, metalness: 0.06, envMapIntensity: 1.25 }),
     groundOutside: new THREE.MeshStandardMaterial({ color: '#cfd9de', roughness: 0.92, metalness: 0.0 }),
-    wall: new THREE.MeshStandardMaterial({ color: '#f4f6f7', roughness: 0.72, metalness: 0.02, envMapIntensity: 0.9 }),
+    wall: new THREE.MeshStandardMaterial({ map: tex.wallPanel, color: '#f3f1ec', roughness: 0.72, metalness: 0.02, envMapIntensity: 0.92 }),
+    walnut: new THREE.MeshStandardMaterial({ map: tex.walnutWood, roughness: 0.46, metalness: 0.04, envMapIntensity: 1.08 }),
+    foliage: new THREE.MeshStandardMaterial({ color: '#4c7c48', roughness: 0.76 }),
     wallCap: new THREE.MeshStandardMaterial({ color: '#374650', roughness: 0.55, metalness: 0.25, envMapIntensity: 1.15 }),
     woodSlat: new THREE.MeshStandardMaterial({ map: tex.woodSlat, bumpMap: tex.woodBump, bumpScale: 0.032, roughness: 0.52, metalness: 0.05, envMapIntensity: 1.1 }),
     woodLight: new THREE.MeshStandardMaterial({ color: '#caa87f', roughness: 0.48, metalness: 0.04, envMapIntensity: 1.05 }),
@@ -729,13 +757,13 @@ export function buildRobotGymScene(renderer) {
     pmrem.dispose();
   });
 
-  // 分區淡色地坪底墊（y = 0.008 + polygonOffset）
+  // 分區淡色地坪底墊（調淡至 0.032 保持 PPTX 潔淨微水泥美學，僅保留輕微辨識）
   for (const z of ZONES) {
     if (z.id === '08') continue;
     const [x0, x1, z0, z1] = z.rect;
     const pad = new THREE.Mesh(
       new THREE.PlaneGeometry(x1 - x0, z1 - z0),
-      new THREE.MeshBasicMaterial({ color: z.color, transparent: true, opacity: 0.08, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })
+      new THREE.MeshBasicMaterial({ color: z.color, transparent: true, opacity: 0.032, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })
     );
     pad.rotation.x = -Math.PI / 2;
     pad.position.set((x0 + x1) / 2, 0.008, (z0 + z1) / 2);
@@ -752,12 +780,14 @@ export function buildRobotGymScene(renderer) {
   scene.add(ceilingGroup);
 
   const H = SITE.height, T = SITE.wallThick, halfW = SITE.width / 2, halfD = SITE.depth / 2;
-  // 踢腳板裝飾（沿牆內側獨立偏移 0.015 m，絕不與牆面共面）
+  // 北牆 + 窗下溫潤胡桃木護牆板（對齊 PPTX 室內設計風格）
   box(4.2, H, T, mat.wall, -6.9, H / 2, -halfD, shellGroup);
   box(9.2, 0.85, T, mat.wall, -0.2, 0.425, -halfD, shellGroup);
+  box(9.1, 0.82, 0.04, mat.walnut, -0.2, 0.42, -halfD + T / 2 + 0.022, shellGroup);
   box(9.2, 0.55, T, mat.wall, -0.2, H - 0.275, -halfD, shellHighTop);
   box(9.0, 2.8, 0.04, mat.glass, -0.2, 2.25, -halfD, shellGroup, false, false);
   for (const mx of [-4.7, -2.5, -0.2, 2.1, 4.4]) box(0.06, 2.8, 0.12, mat.blackFrame, mx, 2.25, -halfD, shellGroup);
+  box(9.0, 0.06, 0.1, mat.blackFrame, -0.2, 2.25, -halfD, shellGroup);
   box(4.6, H, T, mat.wall, 6.7, H / 2, -halfD, shellGroup);
   shellGroup.add(shellHighTop);
 
@@ -765,11 +795,21 @@ export function buildRobotGymScene(renderer) {
   box(T, H, SITE.depth, mat.wall, halfW, H / 2, 0, shellGroup);
   box(0.03, 0.12, SITE.depth - 0.36, mat.wallCap, halfW - T / 2 - 0.016, 0.06, 0, shellGroup, false, true);
 
-  // 西牆落地窗
+  // 西牆落地窗 + 窗下胡桃木護牆板 + 窗角大型室內植栽（對齊 PPTX Slide 8）
   box(T, 0.72, 9.2, mat.wall, -halfW, 0.36, -1.9, shellGroup);
+  box(0.04, 0.7, 9.1, mat.walnut, -halfW + T / 2 + 0.022, 0.36, -1.9, shellGroup);
   box(T, 0.52, 9.2, mat.wall, -halfW, H - 0.26, -1.9, shellHighTop);
   box(0.04, 2.95, 9.1, mat.glass, -halfW, 2.19, -1.9, shellGroup, false, false);
   for (const mz of [-6.4, -4.6, -2.8, -1.0, 0.8, 2.6]) box(0.12, 2.95, 0.06, mat.blackFrame, -halfW, 2.19, mz, shellGroup);
+  box(0.1, 0.06, 9.1, mat.blackFrame, -halfW, 2.15, -1.9, shellGroup);
+  // 窗角室內盆栽（白陶瓷盆 + 綠植）
+  cyl(0.2, 0.16, 0.36, 18, mat.whiteCabinet, -8.45, 0.18, 3.15, shellGroup);
+  for (const [ox, oy, oz, r] of [[0, 0.62, 0, 0.26], [0.14, 0.82, 0.08, 0.2], [-0.12, 0.78, -0.06, 0.22], [0.04, 1.02, -0.04, 0.18]]) {
+    const leaf = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), mat.foliage);
+    leaf.position.set(-8.45 + ox, oy, 3.15 + oz);
+    leaf.castShadow = true;
+    shellGroup.add(leaf);
+  }
   box(T, H, 1.4, mat.wall, -halfW, H / 2, -6.65, shellGroup);
   box(T, H, 4.7, mat.wall, -halfW, H / 2, 5.0, shellGroup);
 
@@ -812,24 +852,25 @@ export function buildRobotGymScene(renderer) {
   addPathStrip(0.84, 6.75, 4.78, -0.05);
   addPathStrip(9.6, 0.78, -0.4, -3.35);
 
-  // === Zone 08: AMR 測試環道 (8.40 × 5.10 m) ===
+  // === Zone 08: AMR 測試環道 (8.40 × 5.10 m 實體厚黃色虛線條，對齊 PPTX Slide 8) ===
   const z08 = getZoneGroup('08');
   const loop = SITE.amrLoop;
-  const loopPts = buildRoundedRectPoints(loop.x0, loop.x1, loop.z0, loop.z1, loop.cornerRadius, 0.028);
+  const loopPts = buildRoundedRectPoints(loop.x0, loop.x1, loop.z0, loop.z1, loop.cornerRadius, 0.024);
   const amrCurve = new THREE.CatmullRomCurve3(loopPts.slice(0, -1), true, 'centripetal', 0.25);
   animState.amrCurve = amrCurve;
 
-  const trackLine = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints(amrCurve.getPoints(180)),
-    new THREE.LineDashedMaterial({ color: 0xe0a512, dashSize: 0.35, gapSize: 0.22 })
-  );
-  trackLine.computeLineDistances();
-  z08.add(trackLine);
-  for (const pts of [
-    buildRoundedRectPoints(loop.x0 + 0.34, loop.x1 - 0.34, loop.z0 + 0.34, loop.z1 - 0.34, Math.max(0.4, loop.cornerRadius - 0.34), 0.024),
-    buildRoundedRectPoints(loop.x0 - 0.34, loop.x1 + 0.34, loop.z0 - 0.34, loop.z1 + 0.34, loop.cornerRadius + 0.34, 0.024)
-  ]) {
-    z08.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xe5b842, transparent: true, opacity: 0.42 })));
+  // 以實體立體黃色短條取代 1px WebGL Line，呈現與 PPTX 一致的高對比圓角虛線環道
+  const dashCount = 46;
+  const dashGeo = new THREE.BoxGeometry(0.095, 0.005, 0.32);
+  const dashMat = new THREE.MeshBasicMaterial({ color: 0xf0c229, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  for (let i = 0; i < dashCount; i++) {
+    const u = i / dashCount;
+    const p = amrCurve.getPointAt(u);
+    const tan = amrCurve.getTangentAt(u);
+    const d = new THREE.Mesh(dashGeo, dashMat);
+    d.position.set(p.x, 0.024, p.z);
+    d.rotation.y = Math.atan2(tan.x, tan.z);
+    z08.add(d);
   }
 
   // 高精細 AMR 移動機器人
@@ -1073,21 +1114,30 @@ export function buildRobotGymScene(renderer) {
   box(0.62, 1.85, 0.85, mat.whiteCabinet, 8.42, 0.96, -4.95, z05);
   box(0.04, 1.4, 0.65, mat.darkMetal, 8.1, 0.96, -4.95, z05);
 
-  // === 基準工站 A & B (2.60 × 2.70 m · 真實 T-Slot 型材、HMI 觸控懸臂、防撞柱、不鏽鋼法蘭) ===
+  // === 基準工站 A & B (2.60 × 2.70 m · 對齊 PPTX Slide 6/7/8 多隔柵銀色鋁擠型圍欄 + 內建白色控制櫃 + 輸送帶) ===
   const makeBenchmarkCell = (parent, cx, cz, isB, phaseOffset) => {
     const W = 2.6, D = 2.7, Hcell = 2.35;
     for (const sx of [-W / 2, W / 2]) {
-      for (const sz of [-D / 2, D / 2]) {
-        addTSlotProfile(parent, [cx + sx, 0.04, cz + sz], [cx + sx, Hcell, cz + sz], 0.068, mat.alum, mat.slotDark);
-        cyl(0.06, 0.065, 0.04, 16, mat.blackFrame, cx + sx, 0.02, cz + sz, parent);
+      for (const sz of [-D / 2, -D / 6, D / 6, D / 2]) {
+        addTSlotProfile(parent, [cx + sx, 0.04, cz + sz], [cx + sx, Hcell, cz + sz], 0.056, mat.alum, mat.slotDark);
       }
-      addTSlotProfile(parent, [cx + sx, Hcell, cz - D / 2], [cx + sx, Hcell, cz + D / 2], 0.058, mat.alum, mat.slotDark);
-      box(0.04, 1.9, D - 0.14, mat.glassClear, cx + sx, 1.15, cz, parent, false, false);
+      cyl(0.055, 0.06, 0.04, 16, mat.blackFrame, cx + sx, 0.02, cz - D / 2, parent);
+      cyl(0.055, 0.06, 0.04, 16, mat.blackFrame, cx + sx, 0.02, cz + D / 2, parent);
+      addTSlotProfile(parent, [cx + sx, Hcell, cz - D / 2], [cx + sx, Hcell, cz + D / 2], 0.054, mat.alum, mat.slotDark);
+      addTSlotProfile(parent, [cx + sx, 0.14, cz - D / 2], [cx + sx, 0.14, cz + D / 2], 0.042, mat.alum, mat.slotDark);
+      box(0.035, 2.08, D - 0.14, mat.glassClear, cx + sx, 1.22, cz, parent, false, false);
     }
     for (const sz of [-D / 2, D / 2]) {
-      addTSlotProfile(parent, [cx - W / 2, Hcell, cz + sz], [cx + W / 2, Hcell, cz + sz], 0.058, mat.alum, mat.slotDark);
-      box(W - 0.14, 1.9, 0.04, mat.glassClear, cx, 1.15, cz + sz, parent, false, false);
+      for (const sx of [-W / 6, W / 6]) {
+        addTSlotProfile(parent, [cx + sx, 0.04, cz + sz], [cx + sx, Hcell, cz + sz], 0.052, mat.alum, mat.slotDark);
+      }
+      addTSlotProfile(parent, [cx - W / 2, Hcell, cz + sz], [cx + W / 2, Hcell, cz + sz], 0.054, mat.alum, mat.slotDark);
+      addTSlotProfile(parent, [cx - W / 2, 0.14, cz + sz], [cx + W / 2, 0.14, cz + sz], 0.042, mat.alum, mat.slotDark);
+      box(W - 0.14, 2.08, 0.035, mat.glassClear, cx, 1.22, cz + sz, parent, false, false);
     }
+    // 內建白色前右電控機櫃（對齊 PPTX Slide 8）
+    box(0.58, 0.86, 0.44, mat.whiteCabinet, cx + W / 2 - 0.36, 0.44, cz + D / 2 - 0.3, parent);
+    box(0.02, 0.14, 0.02, mat.darkMetal, cx + W / 2 - 0.56, 0.55, cz + D / 2 - 0.075, parent);
     addTSlotProfile(parent, [cx - W / 2, Hcell - 0.05, cz], [cx + W / 2, Hcell - 0.05, cz], 0.055, mat.blackFrame, mat.slotDark);
     const cellFocus = new THREE.Vector3(cx, 0.9, cz + 0.1);
     for (const ox of isB ? [-0.48, 0.48] : [0]) {
@@ -1136,10 +1186,23 @@ export function buildRobotGymScene(renderer) {
     [0.12, 0.012, 5.8, 5.45, 0.022, 0.05], [0.12, 0.012, 5.8, 8.75, 0.022, 0.05]
   ]) box(w, h, d, mat.safetyYellow, x, y, z, z09, false, true);
 
-  box(0.04, 1.85, 5.7, mat.glassClear, 5.45, 0.93, 0.05, z09, false, false);
-  box(3.2, 1.85, 0.04, mat.glassClear, 7.1, 0.93, -2.85, z09, false, false);
-  box(3.2, 1.85, 0.04, mat.glassClear, 7.1, 0.93, 2.95, z09, false, false);
-  // 黃色真實工字鋼梁 (I-Beam) 天車龍門 + 滑車捲揚機 + 區銘牌
+  // 透明多隔柵鋁擠型安全圍欄 + 雙開滑門 + 不鏽鋼拉手（對齊 PPTX Slide 9）
+  box(0.035, 2.75, 5.7, mat.glassClear, 5.45, 1.42, 0.05, z09, false, false);
+  box(3.2, 2.75, 0.035, mat.glassClear, 7.1, 1.42, -2.85, z09, false, false);
+  box(3.2, 2.75, 0.035, mat.glassClear, 7.1, 1.42, 2.95, z09, false, false);
+  for (let pz = -2.85; pz <= 2.96; pz += 1.16) {
+    addTSlotProfile(z09, [5.45, 0.04, pz], [5.45, 2.85, pz], 0.06, mat.alum, mat.slotDark);
+    addTSlotProfile(z09, [8.75, 0.04, pz], [8.75, 2.85, pz], 0.06, mat.alum, mat.slotDark);
+  }
+  addTSlotProfile(z09, [5.45, 2.85, -2.85], [5.45, 2.85, 2.95], 0.065, mat.alum, mat.slotDark);
+  addTSlotProfile(z09, [5.45, 2.85, 2.95], [8.75, 2.85, 2.95], 0.065, mat.alum, mat.slotDark);
+  // 兩台人形機器人白色地坪站位基準框（對齊 PPTX Slide 9）
+  for (const hx of [6.55, 7.65]) {
+    for (const [w, d, ox, oz] of [[0.86, 0.04, 0, -0.42], [0.86, 0.04, 0, 0.42], [0.04, 0.86, -0.42, 0], [0.04, 0.86, 0.42, 0]]) {
+      box(w, 0.005, d, mat.whiteCabinet, hx + ox, 0.024, -0.2 + oz, z09, false, true);
+    }
+  }
+  // 黃色真實工字鋼梁 (I-Beam) 天車龍門 + 圓筒防墜捲揚機（對齊 PPTX Slide 9）
   for (const pz of [-2.85, 0.05, 2.95]) {
     box(0.1, 3.22, 0.1, mat.safetyYellow, 5.55, 1.61, pz, z09);
     box(0.1, 3.22, 0.1, mat.safetyYellow, 8.65, 1.61, pz, z09);
@@ -1147,7 +1210,7 @@ export function buildRobotGymScene(renderer) {
     box(0.28, 0.05, 0.28, mat.darkMetal, 8.65, 0.025, pz, z09);
     addIBeam(z09, [5.55, 3.2, pz], [8.65, 3.2, pz], 0.14, 0.22, mat.safetyYellow);
   }
-  addIBeam(z09, [7.1, 3.2, -2.9], [7.1, 3.2, 3.0], 0.16, 0.24, mat.safetyYellow);
+  addIBeam(z09, [5.55, 3.2, -0.2], [8.65, 3.2, -0.2], 0.16, 0.24, mat.safetyYellow);
   addNameplate(z09, 'HUMANOID TEST BAY · 3.3 × 5.8 m', 7.1, 3.38, 2.96, 1.45, 0.18, { bg: '#1c261f', color: '#fde047' });
 
   // 高精細關節式人形機器人（圓柱四肢、膝/肘伺服鼓輪、弧形玻璃面罩）
@@ -1191,17 +1254,22 @@ export function buildRobotGymScene(renderer) {
     };
     const armL = makeArm(-1), armR = makeArm(1);
     z09.add(hum);
-    // 防墜天車滑車捲揚機 + 吊繩
-    box(0.26, 0.14, 0.22, mat.darkMetal, hx, 3.04, hz, z09);
-    cyl(0.012, 0.012, 1.62, 8, mat.safetyYellow, hx, 2.24, hz, z09, false);
+    // 防墜圓筒式黃色捲揚機 + 黑色防墜織帶（對齊 PPTX Slide 9）
+    cyl(0.12, 0.12, 0.22, 20, mat.safetyYellow, hx, 2.96, hz, z09).rotation.x = Math.PI / 2;
+    box(0.26, 0.12, 0.22, mat.darkMetal, hx, 3.1, hz, z09);
+    cyl(0.014, 0.014, 1.42, 8, mat.blackFrame, hx, 2.24, hz, z09, false);
     animState.humanoids.push({ group: hum, armL, armR, phase });
   };
   makeHumanoid(6.55, -0.2, 0.0);
   makeHumanoid(7.65, -0.2, 1.4);
 
-  box(0.6, 0.04, 1.15, mat.woodLight, 4.98, 0.74, 2.15, z09);
-  box(0.05, 0.72, 1.05, mat.darkMetal, 4.98, 0.36, 2.15, z09);
-  box(0.04, 0.28, 0.46, mat.blackFrame, 5.15, 0.98, 2.15, z09);
+  // 外側監控工程師桌 + 胡桃木上方吊櫃與暖色下櫃燈（對齊 PPTX Slide 9）
+  box(0.62, 0.045, 1.35, mat.woodLight, 4.95, 0.74, 2.1, z09);
+  box(0.54, 0.7, 0.42, mat.whiteCabinet, 4.95, 0.36, 2.55, z09);
+  box(0.05, 0.72, 0.05, mat.darkMetal, 4.95, 0.36, 1.48, z09);
+  box(0.04, 0.28, 0.46, mat.blackFrame, 5.14, 0.98, 2.1, z09);
+  box(0.36, 0.72, 1.35, mat.walnut, 4.82, 2.15, 2.1, z09);
+  box(0.04, 0.025, 1.25, mat.warmLed, 4.94, 1.78, 2.1, z09, false, false);
 
   // === Zone 10: 量測校正區 (3.45 × 1.40 m) ===
   const z10 = getZoneGroup('10');
