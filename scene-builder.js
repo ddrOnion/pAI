@@ -3,6 +3,17 @@ import { RGBELoader } from './vendor/RGBELoader.js';
 import { Reflector } from './vendor/Reflector.js';
 import { SITE, ZONES } from './data/layout-80ping.js';
 import { loadUR10eAssets, createUR10eInstance } from './ur10e-loader.js';
+import {
+  addTSlotProfile,
+  addIBeam,
+  addBoltedPedestalAdapter,
+  addNameplate,
+  addHMIPanel,
+  addRGBDCameraPod,
+  addCableBundle,
+  createMachinedGearboxWorkpiece,
+  buildCeilingUtilities
+} from './detail-kit.js';
 
 /**
  * 產生程式化 PBR 貼圖（零外部依賴，離線可用）
@@ -438,6 +449,8 @@ export function buildRobotGymScene(renderer) {
     woodSlat: new THREE.MeshStandardMaterial({ map: tex.woodSlat, bumpMap: tex.woodBump, bumpScale: 0.032, roughness: 0.52, metalness: 0.05, envMapIntensity: 1.1 }),
     woodLight: new THREE.MeshStandardMaterial({ color: '#caa87f', roughness: 0.48, metalness: 0.04, envMapIntensity: 1.05 }),
     alum: new THREE.MeshStandardMaterial({ color: '#c8d0d6', roughnessMap: tex.brushedAlum, roughness: 0.28, metalness: 0.84, envMapIntensity: 1.48 }),
+    slotDark: new THREE.MeshStandardMaterial({ color: '#1b2226', roughness: 0.62, metalness: 0.45 }),
+    brass: new THREE.MeshStandardMaterial({ color: '#d4a64a', roughness: 0.26, metalness: 0.88, envMapIntensity: 1.5 }),
     darkMetal: new THREE.MeshStandardMaterial({ color: '#263039', roughness: 0.36, metalness: 0.74, envMapIntensity: 1.38 }),
     blackFrame: new THREE.MeshStandardMaterial({ color: '#181f26', roughness: 0.38, metalness: 0.68, envMapIntensity: 1.32 }),
     glass: new THREE.MeshPhysicalMaterial({ color: '#dff2f8', transparent: true, opacity: 0.24, roughness: 0.06, metalness: 0.05, ior: 1.5, reflectivity: 0.9, envMapIntensity: 1.6, depthWrite: false, side: THREE.DoubleSide }),
@@ -783,11 +796,7 @@ export function buildRobotGymScene(renderer) {
   shellGroup.add(shellCutawayOnly);
   shellGroup.add(shellFullWalls);
 
-  for (const lz of [-5.2, -1.6, 1.8, 5.2]) {
-    box(SITE.width - 1.2, 0.08, 0.14, mat.darkMetal, 0, H - 0.12, lz, ceilingGroup, false, false);
-    box(SITE.width - 1.6, 0.03, 0.08, mat.ledStrip, 0, H - 0.17, lz, ceilingGroup, false, false);
-  }
-  for (const lx of [-6.0, -2.0, 2.0, 6.0]) box(0.12, 0.16, SITE.depth - 0.6, mat.wallCap, lx, H - 0.08, 0, ceilingGroup, false, false);
+  buildCeilingUtilities(ceilingGroup, SITE.width, SITE.depth, H, mat.alum, mat.darkMetal, mat.ledStrip);
   ceilingGroup.visible = false;
 
   // === 人行動線 (藍色實線通道 y = 0.015) ===
@@ -842,10 +851,12 @@ export function buildRobotGymScene(renderer) {
     box(0.6, 0.03, 0.44, mat.darkMetal, 0, 0.52, 0, amr);
     box(0.14, 0.04, 0.03, mat.alum, 0, 0.44, 0.22, amr);
     box(0.14, 0.04, 0.03, mat.alum, 0, 0.44, -0.22, amr);
-    // 頂部 3D LiDAR 塔 + 狀態燈
+    // 頂部 3D LiDAR 塔 + 狀態燈 + 急停蘑菇按鈕 + 電量條
     cyl(0.055, 0.06, 0.09, 18, mat.blackFrame, 0.3, 0.31, 0, amr);
     cyl(0.048, 0.048, 0.02, 18, mat.cyanLed, 0.3, 0.32, 0, amr, false);
     cyl(0.025, 0.025, 0.05, 14, mat.greenLed, -0.32, 0.29, 0, amr, false);
+    cyl(0.022, 0.022, 0.03, 14, mat.redStop, -0.34, 0.28, 0.16, amr, false);
+    box(0.02, 0.022, 0.22, mat.greenLed, -0.415, 0.22, 0, amr, false, false);
     // 4 顆含輪框驅動輪
     for (const [wx, wz] of [[-0.24, 0.3], [0.24, 0.3], [-0.24, -0.3], [0.24, -0.3]]) {
       const w = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.055, 20), mat.blackFrame);
@@ -860,6 +871,11 @@ export function buildRobotGymScene(renderer) {
   };
   makeAMR(0.0);
   makeAMR(0.5);
+  // 環道定位 QR 標記點（地坪高對比基準貼片）
+  for (const [qx, qz] of [[0, -2.7], [0, 2.4], [-4.2, -0.15], [4.2, -0.15]]) {
+    box(0.22, 0.004, 0.22, mat.whiteCabinet, qx, 0.022, qz, z08, false, true);
+    box(0.14, 0.005, 0.14, mat.blackFrame, qx, 0.024, qz, z08, false, true);
+  }
 
   // === Zone 01: 對外展示區 (3.90 × 3.20 m) ===
   const z01 = getZoneGroup('01');
@@ -875,11 +891,12 @@ export function buildRobotGymScene(renderer) {
   box(2.65, 0.52, 0.5, mat.whiteCabinet, -6.85, 0.62, 6.72, z01);
   for (const dx of [-7.7, -6.85, -6.0]) box(0.015, 0.5, 0.51, mat.alum, dx, 0.62, 6.72, z01, false, false);
   box(2.45, 0.03, 0.04, mat.warmLed, -6.85, 0.35, 6.52, z01, false, false);
-  // 數位孿生展示螢幕 + 超薄金屬外框
+  // 數位孿生展示螢幕 + 超薄金屬外框 + 企業識別字牌
   box(2.58, 1.5, 0.06, mat.blackFrame, -6.85, 1.72, 6.97, z01);
   const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.44, 1.37), mat.screenGlow);
   screenMesh.position.set(-6.85, 1.72, 6.935); screenMesh.rotation.y = Math.PI;
   z01.add(screenMesh);
+  addNameplate(z01, 'PHYSICAL AI · ROBOTICS LAB', -6.85, 2.7, 6.99, 1.85, 0.22, { bg: '#16242d', color: '#99f6e4', rotY: Math.PI });
   // 壓克力玻璃罩展示縮尺機械臂（載入後自動替換為真實 UR10e 網格）
   box(0.56, 0.56, 0.56, mat.glassClear, -7.65, 1.16, 6.72, z01, false, false);
   const miniArm = createRobotArm(0.45, mat.robotWhite, mat.robotJoint, mat.tealAccent, mat.cameraLens);
@@ -899,9 +916,11 @@ export function buildRobotGymScene(renderer) {
       for (const lx of [-0.55, 0.55]) {
         for (const lz of [-0.28, 0.28]) box(0.036, 0.72, 0.036, mat.darkMetal, rx + lx, 0.36, rz + lz, z02);
       }
-      // 鍵盤 + 滑鼠
+      // 鍵盤 + 滑鼠 + 桌下 GPU 模擬工作站主機
       box(0.36, 0.015, 0.12, mat.blackFrame, rx - 0.06, 0.77, rz + 0.14, z02, false, false);
       box(0.06, 0.02, 0.09, mat.darkMetal, rx + 0.22, 0.77, rz + 0.14, z02, false, false);
+      box(0.21, 0.44, 0.46, mat.blackFrame, rx + 0.42, 0.22, rz - 0.04, z02);
+      box(0.015, 0.28, 0.015, mat.cyanLed, rx + 0.42, 0.26, rz + 0.195, z02, false, false);
       // 雙螢幕 + 螢幕懸臂
       box(0.04, 0.28, 0.04, mat.alum, rx, 0.88, rz - 0.27, z02);
       box(0.62, 0.03, 0.03, mat.alum, rx, 1.0, rz - 0.24, z02);
@@ -944,71 +963,74 @@ export function buildRobotGymScene(renderer) {
     parent.add(line);
   };
 
-  // === 共用：高精細鋁擠型採集工站 (1.70 × 1.70 m) ===
-  const makeCaptureCell = (parent, cx, cz, isDual, phaseOffset) => {
+  // === 共用：高精細鋁擠型採集工站 (1.70 × 1.70 m · 含真實 T-Slot 溝槽、不鏽鋼法蘭與 RGB-D 雙目相機) ===
+  const makeCaptureCell = (parent, cx, cz, isDual, phaseOffset, tag) => {
     const W = 1.7, D = 1.7, tableH = 0.86;
     box(W, 0.06, D, isDual ? mat.breadboard : mat.alum, cx, tableH, cz, parent);
-    // 桌腳 + 可調水平腳座 + 下層控制機箱 + 鋁角碼
+    // T-Slot 鋁擠型桌腳 + 可調水平腳座 + 鋁角碼
     for (const sx of [-0.79, 0.79]) {
       for (const sz of [-0.79, 0.79]) {
-        box(0.06, tableH - 0.04, 0.06, mat.alum, cx + sx, tableH / 2 + 0.02, cz + sz, parent);
+        addTSlotProfile(parent, [cx + sx, 0.04, cz + sz], [cx + sx, tableH - 0.03, cz + sz], 0.062, mat.alum, mat.slotDark);
         cyl(0.048, 0.052, 0.04, 16, mat.blackFrame, cx + sx, 0.02, cz + sz, parent);
         box(0.09, 0.08, 0.09, mat.darkMetal, cx + sx * 0.96, tableH - 0.07, cz + sz * 0.96, parent);
       }
     }
+    // 下層邊緣運算與電源控制機箱 + 曲線線束
     box(0.55, 0.42, 0.58, mat.darkMetal, cx - 0.35, 0.36, cz, parent);
     box(0.55, 0.42, 0.58, mat.darkMetal, cx + 0.35, 0.36, cz, parent);
     box(0.18, 0.05, 0.03, mat.cyanLed, cx - 0.35, 0.5, cz + 0.295, parent, false, false);
-    // 上方黑框相機龍門架 + 轉角補強板
+    addCableBundle(parent, [[cx - 0.35, 0.58, cz - 0.15], [cx - 0.55, 0.72, cz - 0.35], [cx - 0.76, 0.95, cz - 0.72]], 0.014, mat.blackFrame);
+    // 上方黑框 T-Slot 相機龍門架
     for (const sx of [-0.79, 0.79]) {
-      box(0.05, 1.38, 0.05, mat.blackFrame, cx + sx, tableH + 0.69, cz - 0.75, parent);
-      box(0.05, 1.38, 0.05, mat.blackFrame, cx + sx, tableH + 0.69, cz + 0.75, parent);
-      box(0.05, 0.05, D, mat.blackFrame, cx + sx, tableH + 1.38, cz, parent);
+      addTSlotProfile(parent, [cx + sx, tableH + 0.03, cz - 0.75], [cx + sx, tableH + 1.38, cz - 0.75], 0.052, mat.blackFrame, mat.slotDark);
+      addTSlotProfile(parent, [cx + sx, tableH + 0.03, cz + 0.75], [cx + sx, tableH + 1.38, cz + 0.75], 0.052, mat.blackFrame, mat.slotDark);
+      addTSlotProfile(parent, [cx + sx, tableH + 1.38, cz - 0.75], [cx + sx, tableH + 1.38, cz + 0.75], 0.052, mat.blackFrame, mat.slotDark);
     }
-    box(W, 0.05, 0.05, mat.blackFrame, cx, tableH + 1.38, cz, parent);
-    // RGB-D 相機模組（雙鏡頭藍玻光學鏡）
-    for (const ox of isDual ? [-0.3, 0.3] : [0]) {
-      box(0.18, 0.065, 0.08, mat.darkMetal, cx + ox, tableH + 1.3, cz, parent);
-      for (const lx of [-0.045, 0.045]) {
-        const lc = cyl(0.014, 0.014, 0.025, 14, mat.cameraLens, cx + ox + lx, tableH + 1.28, cz + 0.046, parent, false);
-        lc.rotation.x = Math.PI / 2;
-      }
+    addTSlotProfile(parent, [cx - 0.79, tableH + 1.38, cz], [cx + 0.79, tableH + 1.38, cz], 0.052, mat.blackFrame, mat.slotDark);
+    // 高精度 RGB-D 雙目深度相機（指向桌面工件中心）
+    const focusPt = new THREE.Vector3(cx, tableH + 0.1, cz);
+    for (const ox of isDual ? [-0.36, 0.36] : [0]) {
+      addRGBDCameraPod(parent, cx + ox, tableH + 1.29, cz, focusPt, mat.darkMetal, mat.alum, mat.cameraLens, mat.cyanLed);
     }
-    // 急停按鈕盒
+    // 急停按鈕盒 + 工站銘牌
     box(0.09, 0.09, 0.07, mat.safetyYellow, cx + 0.78, tableH + 0.08, cz + 0.76, parent);
     cyl(0.026, 0.026, 0.04, 16, mat.redStop, cx + 0.78, tableH + 0.14, cz + 0.76, parent);
+    addNameplate(parent, tag, cx, tableH + 1.44, cz + 0.76, 0.62, 0.11, { bg: '#16232c', color: '#e2e8f0' });
 
     if (isDual) {
+      addBoltedPedestalAdapter(parent, cx - 0.52, tableH + 0.03, cz, 0.11, mat.alum, mat.darkMetal);
+      addBoltedPedestalAdapter(parent, cx + 0.52, tableH + 0.03, cz, 0.11, mat.alum, mat.darkMetal);
       const aL = createRobotArm(0.88, mat.robotWhite, mat.robotJoint, mat.tealAccent, mat.cameraLens);
-      aL.root.position.set(cx - 0.52, tableH + 0.03, cz); aL.root.rotation.y = Math.PI / 2;
+      aL.root.position.set(cx - 0.52, tableH + 0.05, cz); aL.root.rotation.y = Math.PI / 2;
       parent.add(aL.root);
       const aR = createRobotArm(0.88, mat.robotWhite, mat.robotJoint, mat.tealAccent, mat.cameraLens);
-      aR.root.position.set(cx + 0.52, tableH + 0.03, cz); aR.root.rotation.y = -Math.PI / 2;
+      aR.root.position.set(cx + 0.52, tableH + 0.05, cz); aR.root.rotation.y = -Math.PI / 2;
       parent.add(aR.root);
       animState.robots.push({ ...aL, phase: phaseOffset, amp: 0.28 });
       animState.robots.push({ ...aR, phase: phaseOffset + Math.PI, amp: 0.28 });
-      registerURSlot(parent, [cx - 0.52, tableH + 0.03, cz], Math.PI / 2, 0.58, phaseOffset, 0.28, [0.15, -1.15, 1.75, -2.15, -1.57, 0]);
+      registerURSlot(parent, [cx - 0.52, tableH + 0.05, cz], Math.PI / 2, 0.58, phaseOffset, 0.28, [0.15, -1.15, 1.75, -2.15, -1.57, 0]);
       aL.urSlotIndex = urSlots.length - 1;
-      registerURSlot(parent, [cx + 0.52, tableH + 0.03, cz], -Math.PI / 2, 0.58, phaseOffset + Math.PI, 0.28, [-0.15, -1.15, 1.75, -2.15, -1.57, 0]);
+      registerURSlot(parent, [cx + 0.52, tableH + 0.05, cz], -Math.PI / 2, 0.58, phaseOffset + Math.PI, 0.28, [-0.15, -1.15, 1.75, -2.15, -1.57, 0]);
       aR.urSlotIndex = urSlots.length - 1;
       box(0.24, 0.14, 0.22, mat.woodLight, cx, tableH + 0.1, cz, parent);
-      box(0.32, 0.025, 0.28, mat.darkMetal, cx, tableH + 0.04, cz, parent);
+      box(0.34, 0.025, 0.3, mat.darkMetal, cx, tableH + 0.04, cz, parent);
     } else {
+      addBoltedPedestalAdapter(parent, cx, tableH + 0.03, cz - 0.25, 0.115, mat.alum, mat.darkMetal);
       const arm = createRobotArm(0.95, mat.robotWhite, mat.robotJoint, mat.tealAccent, mat.cameraLens);
-      arm.root.position.set(cx, tableH + 0.03, cz - 0.25);
+      arm.root.position.set(cx, tableH + 0.05, cz - 0.25);
       parent.add(arm.root);
       animState.robots.push({ ...arm, phase: phaseOffset, amp: 0.34 });
-      registerURSlot(parent, [cx, tableH + 0.03, cz - 0.25], 0, 0.62, phaseOffset, 0.34, [0, -1.25, 1.85, -2.15, -1.57, 0]);
+      registerURSlot(parent, [cx, tableH + 0.05, cz - 0.25], 0, 0.62, phaseOffset, 0.34, [0, -1.25, 1.85, -2.15, -1.57, 0]);
       arm.urSlotIndex = urSlots.length - 1;
       box(0.2, 0.12, 0.2, mat.safetyYellow, cx + 0.22, tableH + 0.09, cz + 0.22, parent);
     }
     addReachCircle(parent, cx, cz, 1.17);
   };
 
-  makeCaptureCell(getZoneGroup('03'), -3.75, -5.55, false, 0.0);
-  makeCaptureCell(getZoneGroup('03'), -1.55, -5.55, false, 1.6);
-  makeCaptureCell(getZoneGroup('04'), 0.95, -5.55, true, 0.8);
-  makeCaptureCell(getZoneGroup('04'), 3.45, -5.55, true, 2.2);
+  makeCaptureCell(getZoneGroup('03'), -3.75, -5.55, false, 0.0, 'SINGLE-ARM 01 · UR10e');
+  makeCaptureCell(getZoneGroup('03'), -1.55, -5.55, false, 1.6, 'SINGLE-ARM 02 · UR10e');
+  makeCaptureCell(getZoneGroup('04'), 0.95, -5.55, true, 0.8, 'DUAL-ARM 01 · UR10e');
+  makeCaptureCell(getZoneGroup('04'), 3.45, -5.55, true, 2.2, 'DUAL-ARM 02 · UR10e');
   addContactAO(-3.75, -5.55, 2.35, 2.35, getZoneGroup('03'));
   addContactAO(-1.55, -5.55, 2.35, 2.35, getZoneGroup('03'));
   addContactAO(0.95, -5.55, 2.35, 2.35, getZoneGroup('04'));
@@ -1028,17 +1050,21 @@ export function buildRobotGymScene(renderer) {
   box(0.14, 0.8, 1.0, mat.wall, 4.6, 2.6, -5.1, z05);
   box(4.2, 2.9, 0.05, mat.glass, 6.7, 1.45, -4.3, z05, false, false);
   box(0.08, 2.95, 2.6, mat.woodSlat, 8.75, 1.48, -5.7, z05);
+  const rackLabels = ['OVX RACK + UPS', 'GPU NODE 02', 'GPU NODE 03'];
   for (const [i, rx] of [5.55, 6.65, 7.75].entries()) {
     box(0.86, 2.28, 1.08, mat.blackFrame, rx, 1.22, -6.48, z05);
     const front = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 2.12), mat.rackFront);
     front.position.set(rx, 1.22, -5.935);
     z05.add(front);
-    // 玻璃門框 + 側散熱板
     box(0.84, 2.22, 0.03, mat.glassClear, rx, 1.22, -5.915, z05, false, false);
     const led = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.04, 0.025), i === 0 ? mat.amberLed : mat.greenLed);
     led.position.set(rx, 2.2, -5.92);
     z05.add(led);
     animState.rackLeds.push(led);
+    addNameplate(z05, rackLabels[i], rx, 2.43, -5.93, 0.72, 0.12, { bg: '#0f172a', color: '#38bdf8' });
+    // 弧形藍/黃光纖下線束導入機櫃頂部
+    addCableBundle(z05, [[rx - 0.12, 2.74, -6.1], [rx - 0.12, 2.6, -6.28], [rx - 0.12, 2.36, -6.36]], 0.022, mat.blueBin);
+    addCableBundle(z05, [[rx + 0.12, 2.74, -6.3], [rx + 0.12, 2.58, -6.42], [rx + 0.12, 2.36, -6.46]], 0.022, mat.safetyYellow);
   }
   // 機房上方高架線槽 + 藍/黃光纖電纜束 + 精密空調側櫃
   box(3.6, 0.08, 0.42, mat.darkMetal, 6.65, 2.66, -6.2, z05);
@@ -1047,26 +1073,32 @@ export function buildRobotGymScene(renderer) {
   box(0.62, 1.85, 0.85, mat.whiteCabinet, 8.42, 0.96, -4.95, z05);
   box(0.04, 1.4, 0.65, mat.darkMetal, 8.1, 0.96, -4.95, z05);
 
-  // === 基準工站 A & B (2.60 × 2.70 m，中心距 3.35 m) ===
+  // === 基準工站 A & B (2.60 × 2.70 m · 真實 T-Slot 型材、HMI 觸控懸臂、防撞柱、不鏽鋼法蘭) ===
   const makeBenchmarkCell = (parent, cx, cz, isB, phaseOffset) => {
     const W = 2.6, D = 2.7, Hcell = 2.35;
     for (const sx of [-W / 2, W / 2]) {
       for (const sz of [-D / 2, D / 2]) {
-        box(0.065, Hcell, 0.065, mat.alum, cx + sx, Hcell / 2, cz + sz, parent);
+        addTSlotProfile(parent, [cx + sx, 0.04, cz + sz], [cx + sx, Hcell, cz + sz], 0.068, mat.alum, mat.slotDark);
         cyl(0.06, 0.065, 0.04, 16, mat.blackFrame, cx + sx, 0.02, cz + sz, parent);
       }
-      box(0.055, 0.055, D, mat.alum, cx + sx, Hcell, cz, parent);
+      addTSlotProfile(parent, [cx + sx, Hcell, cz - D / 2], [cx + sx, Hcell, cz + D / 2], 0.058, mat.alum, mat.slotDark);
       box(0.04, 1.9, D - 0.14, mat.glassClear, cx + sx, 1.15, cz, parent, false, false);
     }
     for (const sz of [-D / 2, D / 2]) {
-      box(W, 0.055, 0.055, mat.alum, cx, Hcell, cz + sz, parent);
+      addTSlotProfile(parent, [cx - W / 2, Hcell, cz + sz], [cx + W / 2, Hcell, cz + sz], 0.058, mat.alum, mat.slotDark);
       box(W - 0.14, 1.9, 0.04, mat.glassClear, cx, 1.15, cz + sz, parent, false, false);
     }
-    box(W, 0.06, 0.06, mat.blackFrame, cx, Hcell - 0.05, cz, parent);
-    for (const ox of isB ? [-0.45, 0.45] : [0]) {
-      box(0.16, 0.08, 0.09, mat.darkMetal, cx + ox, Hcell - 0.15, cz, parent);
-      const lens = cyl(0.016, 0.016, 0.025, 14, mat.cameraLens, cx + ox, Hcell - 0.19, cz, parent, false);
-      lens.position.y = Hcell - 0.195;
+    addTSlotProfile(parent, [cx - W / 2, Hcell - 0.05, cz], [cx + W / 2, Hcell - 0.05, cz], 0.055, mat.blackFrame, mat.slotDark);
+    const cellFocus = new THREE.Vector3(cx, 0.9, cz + 0.1);
+    for (const ox of isB ? [-0.48, 0.48] : [0]) {
+      addRGBDCameraPod(parent, cx + ox, Hcell - 0.14, cz, cellFocus, mat.darkMetal, mat.alum, mat.cameraLens, mat.cyanLed);
+    }
+    // 工業銘牌 + HMI 觸控懸臂 + 轉角防撞柱
+    addNameplate(parent, isB ? 'BENCHMARK CELL B · UR10e' : 'BENCHMARK CELL A · UR10e', cx, Hcell + 0.1, cz + D / 2, 1.05, 0.14, { bg: '#162530', color: '#99f6e4' });
+    addHMIPanel(parent, cx + W / 2 + 0.18, 1.38, cz + D / 2 - 0.45, -Math.PI / 6, mat.darkMetal, mat.alum, mat.simScreen);
+    for (const bx of [-W / 2 - 0.16, W / 2 + 0.16]) {
+      cyl(0.045, 0.048, 0.56, 16, mat.safetyYellow, cx + bx, 0.28, cz + D / 2 + 0.14, parent);
+      cyl(0.075, 0.075, 0.02, 16, mat.darkMetal, cx + bx, 0.01, cz + D / 2 + 0.14, parent);
     }
     // 三色警示燈柱 + 急停盒
     box(0.036, 1.45, 0.036, mat.blackFrame, cx + W / 2 + 0.02, 1.85, cz + D / 2 - 0.04, parent);
@@ -1076,14 +1108,15 @@ export function buildRobotGymScene(renderer) {
     box(0.11, 0.13, 0.08, mat.safetyYellow, cx + W / 2 + 0.06, 1.15, cz + D / 2 - 0.06, parent);
     cyl(0.028, 0.028, 0.04, 14, mat.redStop, cx + W / 2 + 0.11, 1.15, cz + D / 2 - 0.06, parent).rotation.z = Math.PI / 2;
 
-    // 重型鋼座 + 機械手臂 + 雙側快換治具台
+    // 重型鋼座 + 8 螺栓不鏽鋼法蘭 + UR10e 機械手臂 + 雙側快換治具台
     box(0.5, 0.82, 0.5, mat.darkMetal, cx, 0.41, cz - 0.1, parent);
     box(0.58, 0.04, 0.58, mat.alum, cx, 0.02, cz - 0.1, parent);
+    addBoltedPedestalAdapter(parent, cx, 0.835, cz - 0.1, 0.135, mat.alum, mat.darkMetal);
     const arm = createRobotArm(1.04, mat.robotWhite, mat.robotJoint, mat.tealAccent, mat.cameraLens);
-    arm.root.position.set(cx, 0.82, cz - 0.1);
+    arm.root.position.set(cx, 0.855, cz - 0.1);
     parent.add(arm.root);
     animState.robots.push({ ...arm, phase: phaseOffset, amp: 0.35 });
-    registerURSlot(parent, [cx, 0.82, cz - 0.1], 0, 0.72, phaseOffset, 0.35, [0.1, -1.32, 1.82, -2.05, -1.57, 0]);
+    registerURSlot(parent, [cx, 0.855, cz - 0.1], 0, 0.72, phaseOffset, 0.35, [0.1, -1.32, 1.82, -2.05, -1.57, 0]);
     arm.urSlotIndex = urSlots.length - 1;
 
     for (const side of [-1, 1]) {
@@ -1106,15 +1139,16 @@ export function buildRobotGymScene(renderer) {
   box(0.04, 1.85, 5.7, mat.glassClear, 5.45, 0.93, 0.05, z09, false, false);
   box(3.2, 1.85, 0.04, mat.glassClear, 7.1, 0.93, -2.85, z09, false, false);
   box(3.2, 1.85, 0.04, mat.glassClear, 7.1, 0.93, 2.95, z09, false, false);
-  // 黃色工字梁天車龍門 + 滑車捲揚機
+  // 黃色真實工字鋼梁 (I-Beam) 天車龍門 + 滑車捲揚機 + 區銘牌
   for (const pz of [-2.85, 0.05, 2.95]) {
     box(0.1, 3.22, 0.1, mat.safetyYellow, 5.55, 1.61, pz, z09);
     box(0.1, 3.22, 0.1, mat.safetyYellow, 8.65, 1.61, pz, z09);
-    box(0.26, 0.05, 0.26, mat.darkMetal, 5.55, 0.025, pz, z09);
-    box(0.26, 0.05, 0.26, mat.darkMetal, 8.65, 0.025, pz, z09);
-    box(3.22, 0.2, 0.14, mat.safetyYellow, 7.1, 3.2, pz, z09);
+    box(0.28, 0.05, 0.28, mat.darkMetal, 5.55, 0.025, pz, z09);
+    box(0.28, 0.05, 0.28, mat.darkMetal, 8.65, 0.025, pz, z09);
+    addIBeam(z09, [5.55, 3.2, pz], [8.65, 3.2, pz], 0.14, 0.22, mat.safetyYellow);
   }
-  box(0.16, 0.22, 5.9, mat.safetyYellow, 7.1, 3.2, 0.05, z09);
+  addIBeam(z09, [7.1, 3.2, -2.9], [7.1, 3.2, 3.0], 0.16, 0.24, mat.safetyYellow);
+  addNameplate(z09, 'HUMANOID TEST BAY · 3.3 × 5.8 m', 7.1, 3.38, 2.96, 1.45, 0.18, { bg: '#1c261f', color: '#fde047' });
 
   // 高精細關節式人形機器人（圓柱四肢、膝/肘伺服鼓輪、弧形玻璃面罩）
   const makeHumanoid = (hx, hz, phase) => {
@@ -1128,11 +1162,14 @@ export function buildRobotGymScene(renderer) {
       cyl(0.062, 0.052, 0.38, 18, mat.humanoidBody, lx, 0.65, 0, hum);
       box(0.11, 0.055, 0.23, mat.darkMetal, lx, 0.028, 0.04, hum);
     }
-    // 骨盆 + 胸甲軀幹 + 領口 + 呼吸燈條
+    // 骨盆 + 胸甲軀幹 + 領口 + 呼吸燈條 + 背部電池組與安全吊掛背帶
     box(0.36, 0.15, 0.19, mat.robotJoint, 0, 0.89, 0, hum);
     box(0.41, 0.42, 0.24, mat.humanoidBody, 0, 1.19, 0, hum);
     box(0.34, 0.16, 0.26, mat.darkMetal, 0, 1.28, 0.01, hum);
     box(0.24, 0.032, 0.02, mat.cyanLed, 0, 1.3, 0.145, hum, false, false);
+    box(0.26, 0.34, 0.14, mat.darkMetal, 0, 1.2, -0.17, hum);
+    box(0.16, 0.025, 0.02, mat.greenLed, 0, 1.31, -0.245, hum, false, false);
+    for (const sx of [-0.14, 0.14]) box(0.03, 0.38, 0.27, mat.safetyYellow, sx, 1.21, 0, hum, false, false);
     cyl(0.06, 0.075, 0.09, 18, mat.robotJoint, 0, 1.44, 0, hum);
     // 圓潤頭部 + 弧形深色感測面罩
     cyl(0.095, 0.105, 0.2, 24, mat.humanoidBody, 0, 1.59, 0, hum);
@@ -1171,11 +1208,17 @@ export function buildRobotGymScene(renderer) {
   box(3.45, 0.08, 1.4, mat.darkMetal, -0.575, 0.86, 6.4, z10);
   box(3.35, 0.82, 1.24, mat.alum, -0.575, 0.41, 6.4, z10);
   for (const dx of [-1.75, -0.95, -0.15, 0.65]) box(0.03, 0.76, 1.28, mat.darkMetal, dx, 0.41, 6.4, z10);
-  // 鏡面黑色花崗岩精密平台 + 高度規 + 校正量塊
-  box(0.78, 0.14, 0.64, mat.granite, -1.55, 0.97, 6.42, z10);
-  cyl(0.025, 0.025, 0.5, 16, mat.alum, -1.42, 1.29, 6.32, z10);
-  box(0.2, 0.06, 0.12, mat.redStop, -1.42, 1.4, 6.42, z10);
-  box(0.22, 0.04, 0.12, mat.woodLight, -1.78, 1.06, 6.32, z10);
+  // 鏡面黑色花崗岩精密平台（含黃銅調平腳）+ 高度規 + 校正球標靶 + 校正量塊
+  box(0.78, 0.14, 0.64, mat.granite, -1.55, 0.99, 6.42, z10);
+  for (const fx of [-1.88, -1.22]) for (const fz of [6.15, 6.68]) cyl(0.024, 0.028, 0.04, 14, mat.brass, fx, 0.9, fz, z10);
+  cyl(0.025, 0.025, 0.5, 16, mat.alum, -1.42, 1.31, 6.32, z10);
+  box(0.2, 0.06, 0.12, mat.redStop, -1.42, 1.42, 6.42, z10);
+  box(0.22, 0.04, 0.12, mat.woodLight, -1.78, 1.08, 6.32, z10);
+  // 精密光學校正球
+  cyl(0.012, 0.018, 0.16, 12, mat.darkMetal, -1.18, 1.14, 6.52, z10);
+  const calSphere = new THREE.Mesh(new THREE.SphereGeometry(0.038, 24, 18), mat.robotWhite);
+  calSphere.position.set(-1.18, 1.24, 6.52);
+  z10.add(calSphere);
   // 棋盤格校正板
   const cbStand = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.48, 0.03), mat.checkerboard);
   cbStand.position.set(-0.48, 1.22, 6.52); cbStand.rotation.x = -0.18;
@@ -1193,36 +1236,35 @@ export function buildRobotGymScene(renderer) {
   }
   z10.add(tr);
 
-  // === Zone 11: 3D 掃描區 (2.00 × 2.00 m 四柱環繞相機 + 電動轉台) ===
+  // === Zone 11: 3D 掃描區 (2.00 × 2.00 m T-Slot 四柱環繞相機 + 航太精密齒輪箱工件) ===
   const z11 = getZoneGroup('11');
   const sx = 3.05, sz = 6.1;
+  const scanCenter = new THREE.Vector3(sx, 0.92, sz);
   for (const ox of [-0.95, 0.95]) {
     for (const oz of [-0.95, 0.95]) {
-      box(0.06, 2.38, 0.06, mat.blackFrame, sx + ox, 1.19, sz + oz, z11);
+      addTSlotProfile(z11, [sx + ox, 0, sz + oz], [sx + ox, 2.38, sz + oz], 0.062, mat.blackFrame, mat.slotDark);
       for (const cy of [0.92, 1.78]) {
-        const cam = box(0.15, 0.09, 0.11, mat.darkMetal, sx + ox * 0.85, cy, sz + oz * 0.85, z11);
-        cam.lookAt(sx, 0.95, sz);
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.008, 8, 18), mat.cyanLed);
-        ring.position.set(sx + ox * 0.78, cy, sz + oz * 0.78);
-        ring.lookAt(sx, 0.95, sz);
-        z11.add(ring);
+        addRGBDCameraPod(z11, sx + ox * 0.85, cy, sz + oz * 0.85, scanCenter, mat.darkMetal, mat.alum, mat.cameraLens, mat.cyanLed);
       }
     }
   }
-  box(1.96, 0.05, 0.05, mat.blackFrame, sx, 2.38, sz - 0.95, z11);
-  box(1.96, 0.05, 0.05, mat.blackFrame, sx, 2.38, sz + 0.95, z11);
-  box(0.05, 0.05, 1.96, mat.blackFrame, sx - 0.95, 2.38, sz, z11);
-  box(0.05, 0.05, 1.96, mat.blackFrame, sx + 0.95, 2.38, sz, z11);
+  addTSlotProfile(z11, [sx - 0.95, 2.38, sz - 0.95], [sx + 0.95, 2.38, sz - 0.95], 0.055, mat.blackFrame, mat.slotDark);
+  addTSlotProfile(z11, [sx - 0.95, 2.38, sz + 0.95], [sx + 0.95, 2.38, sz + 0.95], 0.055, mat.blackFrame, mat.slotDark);
+  addTSlotProfile(z11, [sx - 0.95, 2.38, sz - 0.95], [sx - 0.95, 2.38, sz + 0.95], 0.055, mat.blackFrame, mat.slotDark);
+  addTSlotProfile(z11, [sx + 0.95, 2.38, sz - 0.95], [sx + 0.95, 2.38, sz + 0.95], 0.055, mat.blackFrame, mat.slotDark);
+  addNameplate(z11, '3D OPTICAL SCANNER · 2.0 × 2.0 m', sx, 2.48, sz - 0.95, 1.2, 0.14, { bg: '#111c26', color: '#67e8f9' });
 
   cyl(0.47, 0.54, 0.62, 32, mat.darkMetal, sx, 0.31, sz, z11);
   const turntable = new THREE.Group();
   turntable.position.set(sx, 0.64, sz);
-  cyl(0.51, 0.51, 0.055, 36, mat.alum, 0, 0, 0, turntable);
-  // 多件式金屬鑄造齒輪箱示意工件
-  const casting = new THREE.Mesh(new THREE.TorusKnotGeometry(0.17, 0.058, 96, 16), mat.alum);
-  casting.position.y = 0.27; casting.castShadow = true;
-  turntable.add(casting);
-  cyl(0.08, 0.09, 0.14, 24, mat.darkMetal, 0, 0.09, 0, turntable);
+  cyl(0.51, 0.51, 0.055, 40, mat.alum, 0, 0, 0, turntable);
+  const degreeRing = new THREE.Mesh(new THREE.TorusGeometry(0.49, 0.012, 8, 48), mat.brass);
+  degreeRing.rotation.x = Math.PI / 2;
+  degreeRing.position.y = 0.03;
+  turntable.add(degreeRing);
+  const gearbox = createMachinedGearboxWorkpiece(mat.alum, mat.darkMetal, mat.tealAccent);
+  gearbox.position.y = 0.03;
+  turntable.add(gearbox);
   z11.add(turntable);
   animState.turntable = turntable;
 
@@ -1242,10 +1284,13 @@ export function buildRobotGymScene(renderer) {
   box(0.86, 0.012, 0.92, mat.safetyYellow, 7.45, 0.016, 6.45, z12, false, true);
   box(0.72, 0.012, 0.78, mat.floor, 7.45, 0.021, 6.45, z12, false, true);
   box(0.54, 0.34, 0.16, mat.darkMetal, 7.45, 0.17, 6.95, z12);
+  // 黃銅 AMR 充電接點
+  for (const cx of [-0.08, 0.08]) box(0.05, 0.06, 0.03, mat.brass, 7.45 + cx, 0.14, 6.86, z12);
   box(0.22, 0.04, 0.03, mat.greenLed, 7.45, 0.28, 6.86, z12);
   box(0.84, 1.94, 0.58, mat.darkMetal, 8.32, 0.97, 6.72, z12);
   box(0.03, 1.75, 0.03, mat.alum, 8.32, 0.97, 6.42, z12);
   box(0.68, 0.06, 0.03, mat.amberLed, 8.32, 1.78, 6.42, z12);
+  addNameplate(z12, 'LI-ION CHARGING · 48V', 8.32, 1.62, 6.42, 0.62, 0.11, { bg: '#1e1b18', color: '#fbbf24' });
 
   // === A-01 CAD 尺寸線 ===
   const dimsGroup = new THREE.Group();
