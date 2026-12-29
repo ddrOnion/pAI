@@ -27,11 +27,16 @@ bpy.ops.mesh.primitive_plane_add(size=200,location=(0,0,-.272))
 m=bpy.data.materials.new('Surrounding graphite');m.diffuse_color=(.025,.035,.037,1);m.use_nodes=True;m.node_tree.nodes.get('Principled BSDF').inputs['Base Color'].default_value=m.diffuse_color;m.node_tree.nodes.get('Principled BSDF').inputs['Roughness'].default_value=.82
 bpy.context.object.data.materials.append(m)
 sc.world=bpy.data.worlds.new('Ambient sky');sc.world.use_nodes=True
-sc.world.node_tree.nodes['Background'].inputs[0].default_value=(.24,.32,.39,1);sc.world.node_tree.nodes['Background'].inputs[1].default_value=.15
-sc.render.engine='CYCLES';sc.cycles.samples=64;sc.cycles.use_denoising=False;sc.cycles.use_adaptive_sampling=True;sc.cycles.adaptive_threshold=.07;sc.cycles.max_bounces=7;sc.cycles.diffuse_bounces=4;sc.cycles.glossy_bounces=4;sc.cycles.transparent_max_bounces=12
+# Actual workshop radiance contributes subtle physically based ambient reflections.
+hdr_path=Path(__file__).resolve().parent.parent/'showcase/assets/surfaces/workshop.hdr'
+if hdr_path.exists():
+ nodes=sc.world.node_tree.nodes;env=nodes.new('ShaderNodeTexEnvironment');env.image=bpy.data.images.load(str(hdr_path));sc.world.node_tree.links.new(env.outputs['Color'],nodes['Background'].inputs['Color']);nodes['Background'].inputs[1].default_value=.17
+else:
+ sc.world.node_tree.nodes['Background'].inputs[0].default_value=(.24,.32,.39,1);sc.world.node_tree.nodes['Background'].inputs[1].default_value=.15
+sc.render.engine='CYCLES';sc.cycles.samples=48;sc.cycles.use_denoising=False;sc.cycles.use_adaptive_sampling=True;sc.cycles.adaptive_threshold=.055;sc.cycles.max_bounces=9;sc.cycles.diffuse_bounces=5;sc.cycles.glossy_bounces=5;sc.cycles.transparent_max_bounces=12
 sc.cycles.sample_clamp_indirect=5
-sc.view_settings.view_transform='AgX';sc.view_settings.look='AgX - Medium High Contrast';sc.view_settings.exposure=-.48
-sc.render.resolution_x=1280;sc.render.resolution_y=896;sc.render.resolution_percentage=100
+sc.view_settings.view_transform='AgX';sc.view_settings.look='AgX - Medium High Contrast';sc.view_settings.exposure=-.66
+sc.render.resolution_x=1440;sc.render.resolution_y=1008;sc.render.resolution_percentage=100
 sc.render.image_settings.file_format='JPEG';sc.render.image_settings.quality=94
 cam=bpy.data.cameras.new('Cell 01 camera');o=bpy.data.objects.new('Cell 01 camera',cam);sc.collection.objects.link(o);sc.camera=o
 cam.sensor_width=36
@@ -42,6 +47,14 @@ def render(name,pos,target,lens,aperture=None):
  if aperture:cam.dof.focus_distance=(o.location-Vector(v(*target))).length;cam.dof.aperture_fstop=aperture
  sc.render.filepath=str(out/(name+'.jpg'))
  bpy.ops.render.render(write_still=True)
+if len(args)>2 and args[2]=='human':
+ sc.render.resolution_x=1200;sc.render.resolution_y=840;sc.cycles.samples=36
+ render('preview-human',(3.04,2.19,1.50),(0,1.19,-.03),32,8.0)
+ sys.exit(0)
+if len(args)>2 and args[2]=='human-quick':
+ sc.render.resolution_x=720;sc.render.resolution_y=504;sc.cycles.samples=16
+ render('human-quick',(3.04,2.19,1.50),(0,1.19,-.03),32)
+ sys.exit(0)
 if len(args)>2 and args[2]=='quick':
  sc.render.resolution_x=640;sc.render.resolution_y=448;sc.cycles.samples=16
  render('quick',(1.75,2.10,2.95),(0,1.45,-.27),36)

@@ -115,3 +115,55 @@ for finite transforms, timestamps, and unit quaternions. Interactive rendering
 requires a compatible GPU/browser. Future milestones: physically validated
 contact and collision models, photogrammetry textures, actual camera/robot
 time synchronization, human demos, and WebGPU rendering.
+
+### Showcase V4.0 — Photoreal / human demonstration
+
+- **Captured surface maps**: Poly Haven CC0 Concrete Floor 02 diffuse, OpenGL normal
+  and roughness are delivered at 4096 × 4096 (four 2048 tiles per channel, stitched
+  at startup, appropriately color-graded for sealed concrete). At 2 m per tile,
+  the 6 m slab repeats three times. Graphite cabinet uses adapted 2048 × 2048
+  Blue Metal Plate maps. The remaining texture families are procedural.
+- **Actual HDRI**: Poly Haven Aerodynamics Workshop (downsampled to 512 × 256)
+  supplies image-based lighting and reflection; Blender Cycles renders the
+  same meshes with HDRI and diffuse/glossy indirect bounces. The interactive
+  WebGL2 renderer continues using PBR, shadow maps, SSAO, and filmic tone
+  mapping; it is not a real-time ray tracer or physically validated digital twin.
+- **Human demo**, a separate workflow with both UR10e arms at nominal idle:
+  CC0 MakeHuman anthropometric head/eye/glove mesh with original workwear
+  adapted from helper tights, nominal height 1.67m, analytic two-segment
+  shoulder/elbow/wrist posing and blended vertex deformation. Each hand has
+  21 synthetic landmark positions. The fingers retain a nominal fixed
+  relative configuration; this is not finger articulation, MoCap, contact,
+  collision, ergonomics, nor safety validation.
+- Two interchangeable 12 s workflows with a timeline and original robot
+  RGB-D/pose visualization. The human example is separately downloadable:
+  [human-capture-sample.json](showcase/human-capture-sample.json) contains
+  121 × 42 synthetic hand points, shoulder/elbow positions, operator and carton
+  poses and camera intrinsics/extrinsics at 10 Hz. V3 robot sample remains
+  available. No actual RGB/depth frame sequences are included.
+- **Experimental WebGPU**: visit `showcase/?renderer=webgpu`. The vendored
+  official Three.js r169 WebGPU build is loaded only if a native adapter is
+  reported; otherwise use WebGL2. This mode skips the WebGL SSAO and synthetic
+  RGB-D preview shader (both sample downloads remain available). The
+  experimental backend is not equivalent to UE5/Lumen or real-time path
+  tracing. Actual GPU rendering must be validated on a compatible device.
+- Five offline Blender stills, including dedicated human demo view, for
+  devices without WebGL2. V1–V3 hero images remain accessible.
+
+Asset origins, author credits and license information:
+[ASSET-SOURCES.md](showcase/assets/ASSET-SOURCES.md).
+
+Offline regeneration:
+
+```sh
+node tools/export_showcase.mjs /tmp/robotgym-v4
+blender -b --python tools/render_showcase.py -- /tmp/robotgym-v4 /tmp/robotgym-v4-stills
+node tools/export_showcase.mjs /tmp/robotgym-v4-human human
+blender -b --python tools/render_showcase.py -- /tmp/robotgym-v4-human /tmp/robotgym-v4-stills human
+```
+
+The exporter verifies finite robot transforms and 21 landmarks for each hand
+per time sample. The rendered views were inspected. The available headless
+environment lacks a working Chromium binary/GPU, so native WebGPU/WebGL2
+rendering remains unverified; static fallback and published assets are the
+supported preview on such a device.

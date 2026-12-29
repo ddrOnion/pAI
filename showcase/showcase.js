@@ -1,4 +1,10 @@
-import * as T from 'three';
+import * as Core from 'three';
+import {RGBELoader} from '../vendor/RGBELoader.js';
+let T=Core,useWebGPU=false;
+const gpuRequested=new URLSearchParams(location.search).get('renderer')==='webgpu';
+if(gpuRequested&&navigator.gpu){
+ try{const adapter=await navigator.gpu.requestAdapter();if(adapter){T=await import('../vendor/three.webgpu.min.js');useWebGPU=true;}}catch(e){console.warn('WebGPU unavailable; using WebGL2',e);}
+}
 import {OrbitControls} from '../vendor/OrbitControls.js';
 
 // All dimensions are metres. Cell geometry is original; UR10e visual meshes and nominal frames are BSD-3-Clause assets.
@@ -19,7 +25,22 @@ const lerp=T.MathUtils.lerp;
 const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
 function seg(t,a,b){return smooth((t-a)/(b-a))}
 const cache=new Map();
-let MAT={};
+let MAT={},scanFloor=null,scanCabinet=null,humanAsset=null,human=null,demoMode='robot';
+async function loadSurfaceMaps(readImage){
+ async function floorMap(kind,color){
+  const c=canvas(4096),ctx=c.getContext('2d');
+  await Promise.all([0,1].flatMap(r=>[0,1].map(async col=>{let img=await readImage('surfaces/floor-'+kind+'-'+r+col+'.webp');ctx.drawImage(img,col*2048,r*2048,2048,2048)})));
+  return tex(c,color);
+ }
+ async function cabinetMap(kind,color){let im=await readImage('surfaces/cabinet-'+kind+'.webp');let c=canvas(im.width,im.height);c.getContext('2d').drawImage(im,0,0);return tex(c,color)}
+ try{scanFloor=await Promise.all([floorMap('color',true),floorMap('normal',false),floorMap('rough',false)])}catch(e){console.warn('Scan floor maps unavailable: procedural fallback',e)}
+ try{scanCabinet=await Promise.all([cabinetMap('color',true),cabinetMap('normal',false),cabinetMap('rough',false)])}catch(e){console.warn('Scan cabinet maps unavailable: procedural fallback',e)}
+}
+function browserImage(path){return new Promise((resolve,reject)=>{let im=new Image();im.onload=()=>resolve(im);im.onerror=reject;im.src='./assets/'+path;})}
+async function loadOperatorAsset(){
+ const [a,b]=await Promise.all([fetch('./assets/operator/operator.json'),fetch('./assets/operator/operator.bin')]);
+ if(!a.ok||!b.ok)throw Error('Operator asset missing');humanAsset={meta:await a.json(),bin:await b.arrayBuffer()};
+}
 function std(name,color,metalness,roughness,extra={}){const m=new T.MeshStandardMaterial({name,color,metalness,roughness,...extra});return m}
 function phys(name,color,metalness,roughness,extra={}){return new T.MeshPhysicalMaterial({name,color,metalness,roughness,...extra})}
 function canvas(w,h=w){let c=document.createElement('canvas');c.width=w;c.height=h;return c}
@@ -57,16 +78,16 @@ function noiseMaps(kind,w=768){
  }nctx.putImageData(ni,0,0);rctx.putImageData(ri,0,0);return [tex(c),tex(nc,false),tex(rc,false)];
 }
 function materials(){
- const sets={};for(const k of ['concrete','steel','card','paint','rubber','wall','yellow','powder'])sets[k]=noiseMaps(k,['concrete','steel'].includes(k)?2048:1024);
+ const sets={};for(const k of ['concrete','steel','card','paint','rubber','wall','yellow','powder'])sets[k]=k==='concrete'&&scanFloor?scanFloor:k==='powder'&&scanCabinet?scanCabinet:noiseMaps(k,['concrete','steel'].includes(k)?2048:1024);
  const maps=(k,repeat=1,normal=.7)=>{const a=sets[k].map(t=>t.clone());a.forEach(t=>{t.repeat.set(repeat,repeat);t.needsUpdate=true});return {map:a[0],normalMap:a[1],roughnessMap:a[2],normalScale:new T.Vector2(normal,normal)}};
- MAT.floor=phys('Sealed trowelled concrete',0xffffff,.05,1,{...maps('concrete',1.2,.75),clearcoat:.28,clearcoatRoughness:.55});
+ MAT.floor=phys('Sealed trowelled concrete',0xffffff,.05,1,{...maps('concrete',3,.35),clearcoat:.35,clearcoatRoughness:.46});
  MAT.steel=phys('Brushed anodized aluminium',0xffffff,.83,1,{...maps('steel',1,.7),anisotropy:.52});
  MAT.alu=phys('Anodized T-slot extrusions',0xc6c9c5,.85,.36,{anisotropy:.42});
  MAT.chrome=phys('Machined stainless tool',0xc4c8c3,1,.23);
  MAT.white=phys('Satin powder-coated robot shell',0xffffff,.08,1,{...maps('paint',1,.8),clearcoat:.32,clearcoatRoughness:.29});
  MAT.black=phys('Molded black polymer',0x8d999a,.04,1,{...maps('rubber',1,.72)});
  MAT.rubber=std('Cable and grip rubber',0x242929,.02,.85);
- MAT.navy=phys('Graphite equipment cabinet',0xffffff,.16,1,{...maps('powder',1,.55),clearcoat:.10});
+ MAT.navy=phys('Graphite equipment cabinet',0xffffff,.16,1,{...maps('powder',1,.26),clearcoat:.16});
  MAT.dark=std('Fixture gunmetal',0x414c4c,.64,.44);
  MAT.slot=std('Rail channel',0x202627,.45,.59);
  MAT.teal=phys('RobotGym teal lacquer',0x2d7270,.32,.43,{clearcoat:.25});
@@ -89,6 +110,21 @@ function materials(){
  MAT.urJoint=phys('UR10e cast joint housings',0x62686a,.52,.40,{clearcoat:.12});
  MAT.urBlack=std('UR10e seals',0x202326,.04,.77);
  MAT.whiteText=std('Printed marking',0xdce6e4,.02,.65);
+ // Workwear textile normal and color maps. Woven detail is procedural; anthropometry is a CC0 base mesh.
+ const fabric=canvas(512),fc=fabric.getContext('2d'),norm=canvas(512),nc=norm.getContext('2d'),fi=fc.createImageData(512,512),ni=nc.createImageData(512,512);
+ for(let y=0;y<512;y++)for(let x=0;x<512;x++){let i=(y*512+x)*4,w=(Math.sin(x*Math.PI*.5)+Math.sin(y*Math.PI*.5))*.45+(rand()-.5)*.6;let z=clamp(150+w*19,0,255);fi.data.set([z,z,z,255],i);ni.data.set([128+Math.sin(x*Math.PI*.5)*18,128+Math.sin(y*Math.PI*.5)*18,250,255],i)}
+ fc.putImageData(fi,0,0);nc.putImageData(ni,0,0);
+ const cloth={map:tex(fabric,true,9,9),normalMap:tex(norm,false,9,9),normalScale:new T.Vector2(.38,.38)};
+ MAT.operatorJacket=std('Navy woven industrial jacket',0x324857,0,.84,cloth);
+ MAT.operatorTrousers=std('Charcoal woven work trousers',0x343c43,0,.91,cloth);
+ MAT.operatorReflective=std('Workwear sleeve reflective patch',0xa9b6a0,.19,.58);
+ MAT.operatorBoot=phys('Safety boot leather',0x202629,.02,.72,{clearcoat:.08});
+ MAT.operatorGlove=std('Cut-resistant dark work glove',0x354144,.02,.88,cloth);
+ MAT.operatorSkin=phys('Skin tone',0xbd906f,.0,.72,{clearcoat:.06});
+ MAT.operatorEye=std('Sclera',0xcfd3cb,0,.42);MAT.operatorIris=std('Iris',0x2c302a,0,.28);
+ MAT.operatorCap=std('Work cap',0x273742,0,.82,cloth);
+ MAT.operatorLens=phys('Safety spectacle lens',0xb9d9df,.03,.15,{transparent:true,opacity:.30,depthWrite:false,clearcoat:1});
+
 }
 function geobox(w,h,d,b=0){
  const k=[w,h,d,b].map(n=>n.toFixed(4)).join('/');
@@ -581,7 +617,7 @@ function batchMeshes(parent,children=parent.children.slice()){
  }
 }
 function optimize(){
- const staticChildren=root.children.filter(o=>o!==architecture&&o!==robotA.R&&o!==robotB.R&&o!==fixture);
+ const staticChildren=root.children.filter(o=>o!==architecture&&o!==robotA.R&&o!==robotB.R&&o!==fixture&&o!==human?.R);
  batchMeshes(root,staticChildren);batchMeshes(architecture,architecture.children.filter(o=>o!==hall));batchMeshes(hall,hall.children.filter(o=>o!==ceiling));batchMeshes(ceiling);
  // Fixture base is static; hinge geometry and grippers must retain their own pivots.
  batchMeshes(fixture,fixture.children.filter(o=>o!==fold));
@@ -592,13 +628,86 @@ function optimize(){
   for(const j of r.end.jaws)batchMeshes(j)
  }
 }
+// Human stage: original workwear on MakeHuman's CC0 anthropometric source geometry.
+ // World-space hand landmarks are synthetic kinematic positions, not measured tracking.
+function makeHuman(){
+ const R=group('Human demonstration operator',root,0,0,.57);R.rotation.y=Math.PI;
+ const {meta,bin}=humanAsset,view=new DataView(bin),parts=[],J=meta.joints;
+ if(view.getUint32(0,false)!==0x484d5831)throw Error('Bad HMX1 operator');
+ const materials={jacket:MAT.operatorJacket,trousers:MAT.operatorTrousers,reflective:MAT.operatorReflective,boots:MAT.operatorBoot,head:MAT.operatorSkin,gloves:MAT.operatorGlove,eyes:MAT.operatorEye,lashes:MAT.operatorIris};
+ let off=8;
+ for(const p of meta.parts){
+  const nv=view.getUint32(off,true),ni=view.getUint32(off+4,true);off+=8;const P=new Float32Array(nv*3),UV=new Float32Array(nv*2),idx=new Uint16Array(ni);
+  for(let i=0;i<P.length;i++,off+=2)P[i]=view.getInt16(off,true)/10000;
+  for(let i=0;i<UV.length;i++,off+=4)UV[i]=view.getFloat32(off,true);
+  for(let i=0;i<idx.length;i++,off+=2)idx[i]=view.getUint16(off,true);
+  let g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(P.slice(),3).setUsage(T.DynamicDrawUsage));g.setAttribute('uv',new T.BufferAttribute(UV,2));g.setIndex(new T.BufferAttribute(idx,1));g.computeVertexNormals();
+  const o=mesh('Operator '+p.name,g,materials[p.name],R);o.frustumCulled=false;parts.push({geo:g,rest:P,name:p.name});
+ }
+ const head=group('Operator cap, eyes and safety spectacles',R);
+ const cap=mesh('Cloth work cap',new T.SphereGeometry(1,32,20,0,Math.PI*2,0,Math.PI*.58),MAT.operatorCap,head,0,1.600,.043);cap.scale.set(.101,.076,.107);
+ box('Cap bill',head,0,1.613,.143,.174,.012,.115,MAT.operatorCap,.005);
+ for(const sign of [-1,1]){
+  const e=J[(sign>0?'l':'r')+'-eye-target'];let iris=sphere('Visible dark iris',head,e[0],e[1],e[2]-.011,.009,MAT.operatorIris);iris.scale.set(1,.84,.32);
+  box('Spectacle lens',head,sign*.039,1.549,.166,.068,.038,.012,MAT.operatorLens,.006);
+  tube('Spectacle frame',head,[[sign*.006,1.56,.172],[sign*.034,1.569,.172],[sign*.073,1.56,.154],[sign*.094,1.55,.06]],.0035,MAT.operatorCap);
+ }
+ box('Spectacle bridge',head,0,1.55,.171,.022,.006,.008,MAT.operatorCap,.002);
+ const collar=group('Workwear seam and ID',R);
+ // Jacket zipper and a visible ID patch. No logo from the original body model.
+ box('Jacket zipper',collar,0,1.13,.123,.008,.35,.007,MAT.operatorCap,.001);
+ box('Operator ID badge',collar,.085,1.27,.122,.075,.045,.005,MAT.navy,.003);
+ label('Operator ID label',collar,'RG / 01',.085,1.27,.126,.065,.028,{bg:'#20333b',color:'#d4e1da',size:.47});
+ const arms=[1,-1].map(sign=>{let k=sign===1?'l':'r',sh=v(...J[k+'-shoulder']),el=v(...J[k+'-elbow']),wr=v(...J[k+'-hand']),palm=v(...J[k+'-hand-2']);return {sign,k,sh,el,wr,palm,upper:el.clone().sub(sh),fore:wr.clone().sub(el),handDir:palm.clone().sub(wr).normalize(),landmarks:[],wrist:null}});
+ // Cache rest-point blend weights so deformation involves no topology or weights rebuild.
+ for(const part of parts){part.weights=[];for(let i=0;i<part.rest.length;i+=3){
+   let p=v(part.rest[i],part.rest[i+1],part.rest[i+2]),a=arms[p.x>=0?0:1],isArm=p.y>.88&&p.y<1.45&&Math.abs(p.x)>.13;
+   let arm=isArm?smooth((Math.abs(p.x)-.145)/.085):0;if(part.name==='gloves')arm=1;
+   const fore=smooth((p.clone().sub(a.el).dot(a.fore.clone().normalize())+.045)/.09),hand=smooth((p.clone().sub(a.wr).dot(a.fore.clone().normalize())+.025)/.060);
+   part.weights.push({a,arm,fore,hand});
+ }}
+ human={R,head,collar,arms,parts,J,landmarks:[]};human.R.visible=false;return human;
+}
+function humanPose(t){
+ if(!human)return;const a=seg(t,1,3),f=seg(t,4,8),back=seg(t,9,11.7),activity=a*(1-back),alpha=f*Math.PI/2,lean=.072*activity;
+ const leanAt=y=>lean*clamp((y-.86)/.53,0,1);
+ human.head.position.z=lean;human.collar.position.z=lean*.65;
+ for(const h of human.arms){
+  const sh=h.sh.clone();sh.z+=leanAt(sh.y);
+  const home=v(h.sign*.235,1.055,.19),reach=v(h.sign*(.27+.185*Math.cos(alpha)-.075),1.13+.185*Math.sin(alpha)+.025,.407);
+  let wr=home.clone().lerp(reach,activity),dir=wr.clone().sub(sh),d=clamp(dir.length(),.035,h.upper.length()+h.fore.length()-.009);dir.normalize();wr.copy(sh).addScaledVector(dir,d);
+  const l1=h.upper.length(),l2=h.fore.length(),along=(l1*l1-l2*l2+d*d)/(2*d),height=Math.sqrt(Math.max(0,l1*l1-along*along));
+  let bend=v(h.sign*.85,-.78,-.18);bend.addScaledVector(dir,-bend.dot(dir)).normalize();let el=sh.clone().addScaledVector(dir,along).addScaledVector(bend,height);
+  h.shNow=sh;h.elNow=el;h.wrNow=wr;h.qU=new T.Quaternion().setFromUnitVectors(h.upper.clone().normalize(),el.clone().sub(sh).normalize());h.qF=new T.Quaternion().setFromUnitVectors(h.fore.clone().normalize(),wr.clone().sub(el).normalize());
+  const aim=v(-h.sign*.27,-.48+f*.38,.84).normalize();h.qH=new T.Quaternion().setFromUnitVectors(h.handDir,aim);
+  const points=[['wrist',h.wr]];for(let digit=1;digit<=5;digit++)for(let i=1;i<=4;i++)points.push(['finger_'+digit+'_'+i,v(...human.J[h.k+'-finger-'+digit+'-'+i])]);
+  h.landmarks=points.map(([name,p])=>({name,position_m:p.clone().sub(h.wr).applyQuaternion(h.qH).add(wr)}));
+ }
+ let p=v(0,0,0),base=v(0,0,0),u=v(0,0,0),lower=v(0,0,0),w=v(0,0,0);
+ for(const part of human.parts){const attr=part.geo.attributes.position,arr=attr.array,rest=part.rest;
+  for(let i=0,k=0;i<rest.length;i+=3,k++){p.set(rest[i],rest[i+1],rest[i+2]);base.copy(p);base.z+=leanAt(p.y);
+   let b=part.weights[k];if(b.arm>.001){const h=b.a;
+    u.copy(p).sub(h.sh).applyQuaternion(h.qU).add(h.shNow);lower.copy(p).sub(h.el).applyQuaternion(h.qF).add(h.elNow);w.copy(p).sub(h.wr).applyQuaternion(h.qH).add(h.wrNow);
+    u.lerp(lower,b.fore).lerp(w,b.hand).lerp(base,1-b.arm);u.toArray(arr,i);
+   }else base.toArray(arr,i);
+  }attr.needsUpdate=true;part.geo.computeVertexNormals();
+ }
+ human.R.updateWorldMatrix(true,true);
+}
+function humanCapture(t){
+ const out={timestamp_ms:Math.round(t*1000),phase:step,carton_world:worldPose(fold),left_flap_world:worldPose(foldL),right_flap_world:worldPose(foldR),operator_world:worldPose(human.R),hands:{}};
+ for(const h of human.arms){out.hands[h.k==='l'?'left':'right']={landmarks:h.landmarks.map(l=>({name:l.name,position_m:human.R.localToWorld(l.position_m.clone()).toArray().map(rounded)})),shoulder_m:human.R.localToWorld(h.shNow.clone()).toArray().map(rounded),elbow_m:human.R.localToWorld(h.elNow.clone()).toArray().map(rounded)}}
+ return out;
+}
 function updateMotion(time){
  const t=clamp(time,0,DURATION);
  let approach=seg(t,1,3),folding=seg(t,4,8),retreat=seg(t,9,11.7);
  const alpha=folding*Math.PI/2;
  foldL.rotation.z=-alpha;foldR.rotation.z=alpha;
- pose(robotA,t,seg(t,2.7,3.5)*(1-seg(t,8.6,9.4)));
- pose(robotB,t,seg(t,2.7,3.5)*(1-seg(t,8.6,9.4)));
+ let rt=demoMode==='human'?0:t;
+ pose(robotA,rt,demoMode==='human'?0:seg(t,2.7,3.5)*(1-seg(t,8.6,9.4)));
+ pose(robotB,rt,demoMode==='human'?0:seg(t,2.7,3.5)*(1-seg(t,8.6,9.4)));
+ if(human){human.R.visible=demoMode==='human';if(human.R.visible)humanPose(t)}
  const p=t<1?0:t<4?1:t<8?2:3;if(step!==p||!$('phase-name').textContent){step=p;updatePhase()}
  $('timeline').value=Math.round(t/DURATION*1000);
  $('progress-fill').style.width=t/DURATION*100+'%';
@@ -631,7 +740,7 @@ function sensorPixels(id,gamma){
  ctx.putImageData(data,0,0);
 }
 function drawCapture(now){
- if(!$('capture-panel').open||!sensorDirty||now-sensorLast<220)return;
+ if(useWebGPU||!$('capture-panel').open||!sensorDirty||now-sensorLast<220)return;
  sensorDirty=false;sensorLast=now;
  try{
   if(!sensorState)initSensor();
@@ -641,8 +750,8 @@ function drawCapture(now){
    scene.traverse(o=>{if(o.isMesh&&o.visible&&o.material.transparent){transparent.push(o);o.visible=false}});
    scene.background=new T.Color(0);scene.fog=null;scene.overrideMaterial=depthMat;renderer.render(scene,c);sensorPixels('sensor-depth',false);
   }finally{scene.background=bg;scene.fog=fog;scene.overrideMaterial=over;transparent.forEach(o=>o.visible=true);renderer.setRenderTarget(null);}
-  const d=captureRecord(cycle);$('capture-status').textContent='t = '+d.timestamp_ms+' ms · SYNTHETIC';
-  $('capture-pose').textContent='Robot A  tool0: '+d.robot_a.tool0_world.position_m.map(x=>x.toFixed(3)).join(', ')+' m';
+  const d=demoMode==='human'?humanCapture(cycle):captureRecord(cycle);$('capture-status').textContent='t = '+d.timestamp_ms+' ms · SYNTHETIC';
+  $('capture-pose').textContent=demoMode==='human'?'雙手 42 個合成關鍵點 · '+d.hands.left.landmarks[0].position_m.map(x=>x.toFixed(3)).join(', ')+' m':'Robot A  tool0: '+d.robot_a.tool0_world.position_m.map(x=>x.toFixed(3)).join(', ')+' m';
  }catch(err){console.warn('Virtual sensor preview unavailable',err);$('capture-status').textContent='相機預覽不可用；仍可下載合成軌跡';$('sensor-select').disabled=true;}
 }
 const phases=['待命與定位','接近與夾持','同步折疊','保壓與回位'];
@@ -650,7 +759,12 @@ function updatePhase(){$('phase-name').textContent=phases[step];document.querySe
 function setPlaying(on){playing=on;if(playing&&cycle>=DURATION-.01){cycle=0;updateMotion(cycle)}
  $('play').textContent=playing?'⏸ 暫停示範':cycle>=DURATION-.01?'▶ 再次示範':cycle>0?'▶ 繼續示範':'▶ 啟動示範';
  $('status-pill').classList.toggle('running',playing);$('status-pill').innerHTML='<i></i>'+(playing?'執行中':cycle>=DURATION-.01?'完成':cycle>0?'暫停':'待命');dirty=true}
-function makeEnvironment(){
+async function makeEnvironment(){
+ try{
+  const r=await fetch('./assets/surfaces/workshop.hdr');if(!r.ok)throw Error('HDRI not loaded');
+  const d=new RGBELoader().parse(await r.arrayBuffer());const hdr=new T.DataTexture(d.data,d.width,d.height,T.RGBAFormat,T.HalfFloatType);hdr.colorSpace=T.LinearSRGBColorSpace;hdr.minFilter=hdr.magFilter=T.LinearFilter;hdr.flipY=true;hdr.mapping=T.EquirectangularReflectionMapping;hdr.needsUpdate=true;
+  scene.environment=hdr;scene.environmentIntensity=.38;scene.environmentRotation.y=.35;return;
+ }catch(e){console.warn('HDRI unavailable; using analytic lighting',e);if(useWebGPU)return;}
  const e=new T.Scene();e.background=new T.Color(0x53626a);
  const panel=(x,y,z,w,h,d,color,intensity,rotation=0)=>{let m=new T.MeshBasicMaterial({color});let o=new T.Mesh(new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.rotation.y=rotation;m.color.multiplyScalar(intensity);e.add(o)};
  panel(0,4,0,8,.05,6,0xdceeff,2.5);panel(0,1,-5,7,4,.04,0xb9d9df,1.0);panel(-5,2,0,.04,4,7,0xbde6ff,1.8);panel(4,2,3,.05,4,5,0xffd9ad,1.65);
@@ -660,7 +774,7 @@ function makeEnvironment(){
 // exposure/tonemapping and vignette. The underlying PBR meshes remain interactive.
 let film=null;
 function initFilm(){
- if(!renderer.extensions.has('EXT_color_buffer_float'))return;
+ if(useWebGPU||!renderer.extensions.has('EXT_color_buffer_float'))return;
  const rt=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,format:T.RGBAFormat,depthBuffer:true,stencilBuffer:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter});
  rt.depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType);rt.depthTexture.minFilter=rt.depthTexture.magFilter=T.NearestFilter;
  const mat=new T.ShaderMaterial({uniforms:{tColor:{value:rt.texture},tDepth:{value:rt.depthTexture},invProjection:{value:camera.projectionMatrixInverse},resolution:{value:new T.Vector2(1,1)},projScale:{value:1}},
@@ -703,14 +817,14 @@ function drawScene(){
  try{renderer.setRenderTarget(film.rt);renderer.render(scene,camera);renderer.setRenderTarget(null);renderer.render(film.scene,film.camera);}catch(e){console.warn('Cinematic rendering disabled:',e);renderer.setRenderTarget(null);film.rt.dispose();film.mat.dispose();film=null;renderer.render(scene,camera);$('render-status').textContent='PBR · 1:1 · WEBGL2';}
 }
 async function init(){
- renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.65));renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.95;
+ renderer=useWebGPU?new T.WebGPURenderer({antialias:true,powerPreference:'high-performance'}):new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});if(useWebGPU)await renderer.init();renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.65));renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.95;
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
  host.appendChild(renderer.domElement);
  scene=new T.Scene();scene.background=new T.Color(0x16252e);scene.fog=new T.Fog(0x263439,22,38);
  camera=new T.PerspectiveCamera(44,1,.035,65);camera.position.set(4.05,2.53,5.70);
  controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,1.48,-.38);controls.enableDamping=true;controls.dampingFactor=.085;controls.minDistance=1.15;controls.maxDistance=13;controls.maxPolarAngle=Math.PI/2-.025;
  controls.addEventListener('change',()=>{dirty=true});controls.update();initFilm();
- makeEnvironment();await loadURAssets();materials();
+ await Promise.all([makeEnvironment(),loadURAssets(),loadSurfaceMaps(browserImage),loadOperatorAsset()]);materials();
  const ambient=new T.HemisphereLight(0xc5e2ff,0x626f63,.56);scene.add(ambient);
  const key=new T.DirectionalLight(0xffe9ce,1.55);key.position.set(3.7,6,4.7);key.castShadow=true;key.shadow.mapSize.set(3072,3072);key.shadow.camera.left=-5.2;key.shadow.camera.right=5.2;key.shadow.camera.top=5.2;key.shadow.camera.bottom=-5.2;key.shadow.camera.near=.3;key.shadow.camera.far=20;key.shadow.bias=-.00015;key.shadow.normalBias=.013;key.shadow.radius=3.5;scene.add(key);
  const fill=new T.DirectionalLight(0xaecfff,.48);fill.position.set(-5,3,1);scene.add(fill);
@@ -722,22 +836,25 @@ async function init(){
  root=group('RobotGym 6 x 6 metre showcase',scene);
  let stage=mesh('Studio surrounding floor',new T.PlaneGeometry(80,80),std('Surrounding dark floor',0x1f2e35,.02,.87),scene,0,-.263,0,false);stage.rotation.x=-Math.PI/2;
  buildArchitecture();bench();gantry();enclosure();cardboard();detailEnvironment();detailWorkcell();
- robotA=robot('ROBOT A · UR10e',-1.03,-.65,-1);robotB=robot('ROBOT B · UR10e',1.03,-.65,1);buildTrajectory(robotA);buildTrajectory(robotB);
+ robotA=robot('ROBOT A · UR10e',-1.03,-.65,-1);robotB=robot('ROBOT B · UR10e',1.03,-.65,1);buildTrajectory(robotA);buildTrajectory(robotB);makeHuman();
  optimize();
  for(const [name,pos] of [['ROBOT A',[-1.03,1.95,-.65]],['ROBOT B',[1.03,1.95,-.65]],['RGB-D × 4',[0,2.73,-.37]],['6D POSE / FIXTURE',[0,1.18,-.18]],['EDGE COMPUTE',[2.34,1.53,-.8]]]){
   const e=document.createElement('div');e.className='hotspot';e.textContent=name;e.hidden=true;$('hotspots').append(e);hotspots.push({e,p:v(...pos)})
  }
+ if(useWebGPU){$('sensor-select').disabled=true;$('sensor-views').hidden=true;$('capture-status').textContent='WebGPU 實驗模式：RGB-D 預覽需 WebGL2，JSON 仍可下載';}
+ $('backend-link').href=useWebGPU?'./':'?renderer=webgpu';$('backend-link').textContent=useWebGPU?'切換 WebGL2':gpuRequested?'WebGPU 未啟用 · WebGL2':'嘗試 WebGPU（實驗）';
  const resizer=()=>{let w=Math.max(viewport.clientWidth,1),h=Math.max(viewport.clientHeight,1);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();resizeFilm();dirty=true};new ResizeObserver(resizer).observe(viewport);resizer();
  renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();if(!ready)return;ready=false;staticPreview('WebGL context lost');});
  updateMotion(0);updatePhase();setPlaying(false);renderer.shadowMap.needsUpdate=true;
- ready=true;$('loading').hidden=true;$('render-status').textContent=film?'PBR + SSAO · 1:1':'PBR · 1:1 · WEBGL2';
+ ready=true;$('loading').hidden=true;$('render-status').textContent=useWebGPU?'WEBGPU · 實驗':film?'HDRI + PBR + SSAO':'HDRI + PBR · WEBGL2';
  dirty=true;requestAnimationFrame(render);
 }
 const views={
  hero:{pos:[4.05,2.53,5.70],target:[0,1.48,-.38],fov:44},
  task:{pos:[1.75,2.10,2.95],target:[0,1.45,-.27],fov:44},
  vision:{pos:[.001,6.3,-.17],target:[0,1.03,-.18],fov:40},
- operator:{pos:[.06,1.70,2.12],target:[0,1.44,-.29],fov:58}
+ operator:{pos:[.06,1.70,2.12],target:[0,1.44,-.29],fov:58},
+ human:{pos:[3.04,2.19,1.50],target:[0,1.19,-.03],fov:47}
 };
 function setCamera(name){if(!ready)return;const c=views[name];currentCamera=name;ceiling.visible=name!=='vision';renderer.shadowMap.needsUpdate=true;
  controls.enableDamping=false;controls.update();camera.position.set(...c.pos);controls.target.set(...c.target);camera.fov=c.fov;camera.updateProjectionMatrix();controls.update();controls.enableDamping=true;
@@ -750,28 +867,35 @@ function render(now){requestAnimationFrame(render);if(!ready)return;let delta=Ma
  if(ready)drawCapture(now);
 }
 function zoom(f){if(!ready)return;let d=camera.position.clone().sub(controls.target),l=clamp(d.length()*f,controls.minDistance,controls.maxDistance);camera.position.copy(controls.target).add(d.normalize().multiplyScalar(l));controls.update();dirty=true}
+function switchDemo(mode){
+ demoMode=mode;document.querySelectorAll('[data-demo]').forEach(b=>{const on=b.dataset.demo===mode;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on))});
+ $('mode-help').textContent=mode==='human'?'獨立人類示範：兩支機械臂固定在待命姿態；非安全驗證。':'示意雙臂運動，非實際機器人控制指令。';
+ if(ready){setPlaying(false);cycle=0;updateMotion(0);setCamera(mode==='human'?'human':'hero');renderer.shadowMap.needsUpdate=true}
+}
 function bind(){
+ document.querySelectorAll('[data-demo]').forEach(b=>b.addEventListener('click',()=>switchDemo(b.dataset.demo)));
+
  $('capture-panel').addEventListener('toggle',()=>{sensorDirty=true});$('sensor-select').addEventListener('change',()=>{sensorDirty=true});
- document.querySelectorAll('[data-camera]').forEach(b=>b.addEventListener('click',()=>setCamera(b.dataset.camera)));
+ document.querySelectorAll('[data-camera]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.camera==='human'&&demoMode!=='human')switchDemo('human');else setCamera(b.dataset.camera)}));
  $('play').addEventListener('click',()=>{if(ready)setPlaying(!playing)});$('restart').addEventListener('click',()=>{if(ready){setPlaying(false);cycle=0;updateMotion(0);updatePhase();setPlaying(false);renderer.shadowMap.needsUpdate=true}});
  $('timeline').addEventListener('input',e=>{if(!ready)return;setPlaying(false);cycle=Number(e.target.value)/1000*DURATION;updateMotion(cycle);updatePhase();setPlaying(false);renderer.shadowMap.needsUpdate=true});
  $('labels').addEventListener('change',()=>{dirty=true});$('shell').addEventListener('change',()=>{if(!ready)return;architecture.visible=$('shell').checked;renderer.shadowMap.needsUpdate=true;dirty=true});
- $('quality').addEventListener('change',()=>{if(!ready)return;highQuality=$('quality').checked;renderer.setPixelRatio(highQuality?Math.min(devicePixelRatio||1,1.65):.9);resizeFilm();renderer.shadowMap.enabled=highQuality;renderer.shadowMap.needsUpdate=true;dirty=true;$('render-status').textContent=highQuality?(film?'PBR + SSAO · 1:1':'PBR · 1:1 · WEBGL2'):'PERFORMANCE · 1:1'});
+ $('quality').addEventListener('change',()=>{if(!ready)return;highQuality=$('quality').checked;renderer.setPixelRatio(highQuality?Math.min(devicePixelRatio||1,1.65):.9);resizeFilm();renderer.shadowMap.enabled=highQuality;renderer.shadowMap.needsUpdate=true;dirty=true;$('render-status').textContent=highQuality?(useWebGPU?'WEBGPU · 實驗':film?'HDRI + PBR + SSAO':'HDRI + PBR · WEBGL2'):'PERFORMANCE · 1:1'});
  $('zoom-in').addEventListener('click',()=>zoom(.83));$('zoom-out').addEventListener('click',()=>zoom(1.2));$('reset').addEventListener('click',()=>setCamera('hero'));
  $('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(viewport.requestFullscreen)await viewport.requestFullscreen();else viewport.classList.toggle('fake-full')}catch{viewport.classList.toggle('fake-full')}});
 }
 function staticPreview(error){
  console.warn('Switching to offline-rendered preview:',error);
- const fallback=document.createElement('img');fallback.className='static-preview';fallback.alt='同一工站模型的 Blender 光照渲染預覽';fallback.src='./preview.jpg?v=4';host.replaceChildren(fallback);
+ const fallback=document.createElement('img');fallback.className='static-preview';fallback.alt='同一工站模型的 Blender 光照渲染預覽';fallback.src='./preview.jpg?v=5';host.replaceChildren(fallback);
  viewport.classList.add('static-mode');
  $('sensor-select').disabled=true;$('capture-status').textContent='WebGL 不可用；仍可下載合成軌跡與虛擬相機標定';$('sensor-views').hidden=true;
- $('loading').hidden=true;$('render-status').textContent='CYCLES · V3 靜態預覽';
+ $('loading').hidden=true;$('render-status').textContent='CYCLES · V4 靜態預覽';
  document.querySelector('.controls-hint').textContent='此瀏覽器無法初始化 WebGL 2 · 使用靜態渲染預覽';
  document.querySelector('.topmeta .led').nextElementSibling.textContent='STATIC PREVIEW';
  for(const id of ['play','restart','timeline','labels','shell','quality','zoom-in','zoom-out'])$(id).disabled=true;
- document.querySelector('.helper').textContent='即時動畫需啟用 WebGL 2；此處呈現同一模型的離線渲染。';
- function choose(name){fallback.src=({hero:'./preview.jpg?v=4',task:'./preview-close.jpg?v=4',operator:'./preview-operator.jpg?v=4',vision:'./preview-top.jpg?v=4'})[name];document.querySelectorAll('[data-camera]').forEach(b=>{let on=b.dataset.camera===name;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on))})}
- document.querySelectorAll('[data-camera]').forEach(b=>{if(['hero','task','operator','vision'].includes(b.dataset.camera))b.addEventListener('click',()=>choose(b.dataset.camera));else b.disabled=true});$('reset').addEventListener('click',()=>choose('hero'));
+ $('mode-help').textContent='即時動畫需啟用 WebGL 2；此處呈現同一模型的離線渲染。';
+ function choose(name){if(name==='human'&&demoMode!=='human')switchDemo('human');else if(name!=='human'&&demoMode!=='robot')switchDemo('robot');$('mode-help').textContent=name==='human'?'人類示範的離線姿態；機械臂待命，非安全驗證。':'同一模型的離線渲染，動畫需 GPU 加速。';fallback.src=({hero:'./preview.jpg?v=5',task:'./preview-close.jpg?v=5',operator:'./preview-operator.jpg?v=5',vision:'./preview-top.jpg?v=5',human:'./preview-human.jpg?v=5'})[name];document.querySelectorAll('[data-camera]').forEach(b=>{let on=b.dataset.camera===name;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on))})}
+ document.querySelectorAll('[data-camera]').forEach(b=>{if(['hero','task','operator','vision','human'].includes(b.dataset.camera))b.addEventListener('click',()=>choose(b.dataset.camera));else b.disabled=true});$('reset').addEventListener('click',()=>choose('hero'));document.querySelectorAll('[data-demo]').forEach(b=>b.addEventListener('click',()=>choose(b.dataset.demo==='human'?'human':'hero')));
 }
 bind();
-init().catch(e=>{console.error(e);staticPreview(e);});
+init().catch(e=>{console.error(e);if(useWebGPU){location.replace('./?renderer=webgl');return;}staticPreview(e);});
