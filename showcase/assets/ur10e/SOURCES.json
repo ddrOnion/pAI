@@ -1,0 +1,184 @@
+{
+  "repository": "UniversalRobots/Universal_Robots_ROS2_Description",
+  "ref": "rolling",
+  "commit": "d2d53bb3dd80ff343852c01464474fd2aee18453",
+  "license": "BSD-3-Clause",
+  "sourceLicense": "LICENSE",
+  "description": "UR10e visual DAE mesh assets, converted to compact URM1; vertex clustering 2.8mm, 50μm position quantization, normals int8, source visual node transforms retained. Nominal URDF origins and offsets used. No vendor endorsement.",
+  "assets": [
+    {
+      "name": "base",
+      "sourceSha": "7458381873842e5e057ff00f1a6dbde082867988",
+      "source": "meshes/ur10e/visual/base.dae",
+      "bytes": 55052,
+      "vertices": 4352,
+      "triangles": 2642,
+      "bounds": [
+        [
+          -0.09498253691672008,
+          -0.0949874888519529,
+          -4.149690027075195e-9
+        ],
+        [
+          0.09498253806079503,
+          0.09493388661618071,
+          0.09929871814204991
+        ]
+      ],
+      "materials": [
+        "JointGrey",
+        "Black"
+      ]
+    },
+    {
+      "name": "shoulder",
+      "sourceSha": "f888690fce59c57c9e05a402c0b080573f2e0265",
+      "source": "meshes/ur10e/visual/shoulder.dae",
+      "bytes": 195184,
+      "vertices": 15308,
+      "triangles": 9561,
+      "bounds": [
+        [
+          -0.07637023787388256,
+          -0.07637783565100718,
+          -0.08170127268521171
+        ],
+        [
+          0.0763754640717451,
+          0.09459880857063425,
+          0.09389595500911779
+        ]
+      ],
+      "materials": [
+        "JointGrey",
+        "Black",
+        "URBlue"
+      ]
+    },
+    {
+      "name": "upperarm",
+      "sourceSha": "bd6ac125dbbf56ec58a2a49a7c911538fa54c8d0",
+      "source": "meshes/ur10e/visual/upperarm.dae",
+      "bytes": 270412,
+      "vertices": 22022,
+      "triangles": 12026,
+      "bounds": [
+        [
+          -0.07637264457252185,
+          -0.08140119572911789,
+          -0.07667763148745498
+        ],
+        [
+          0.07635770795517326,
+          0.09319568332297053,
+          0.672391832015477
+        ]
+      ],
+      "materials": [
+        "LinkGrey",
+        "URBlue",
+        "JointGrey",
+        "Black"
+      ]
+    },
+    {
+      "name": "forearm",
+      "sourceSha": "5af37c2865d3c3d7bed2dbe85180fae00ed9d678",
+      "source": "meshes/ur10e/visual/forearm.dae",
+      "bytes": 134830,
+      "vertices": 11124,
+      "triangles": 5776,
+      "bounds": [
+        [
+          -0.05799712641881429,
+          -0.058158593194384975,
+          -0.058798699567662864
+        ],
+        [
+          0.05799673302647529,
+          0.06674871390571316,
+          0.6176022010915452
+        ]
+      ],
+      "materials": [
+        "LinkGrey",
+        "JointGrey",
+        "Black",
+        "URBlue"
+      ]
+    },
+    {
+      "name": "wrist1",
+      "sourceSha": "7ced7b4bd2e97c404931b835eff4df5f6b1268d2",
+      "source": "meshes/ur10e/visual/wrist1.dae",
+      "bytes": 111844,
+      "vertices": 9068,
+      "triangles": 5031,
+      "bounds": [
+        [
+          -0.046984093860080574,
+          0.0667485738292336,
+          -0.05750616497791158
+        ],
+        [
+          0.04698757668984737,
+          0.18215142498104572,
+          0.06656614724589777
+        ]
+      ],
+      "materials": [
+        "JointGrey",
+        "URBlue",
+        "Black"
+      ]
+    },
+    {
+      "name": "wrist2",
+      "sourceSha": "1465712b10b92a1641ec8dcdfc796774975f07f0",
+      "source": "meshes/ur10e/visual/wrist2.dae",
+      "bytes": 110666,
+      "vertices": 8861,
+      "triangles": 5145,
+      "bounds": [
+        [
+          -0.046983430255956665,
+          -0.056979506853472375,
+          0.06656597404562908
+        ],
+        [
+          0.04693760148770552,
+          0.06794696646766776,
+          0.16646744089021964
+        ]
+      ],
+      "materials": [
+        "JointGrey",
+        "URBlue",
+        "Black"
+      ]
+    },
+    {
+      "name": "wrist3",
+      "sourceSha": "54d61c4f34ecf0df4eb728eea1f1902546204311",
+      "source": "meshes/ur10e/visual/wrist3.dae",
+      "bytes": 22508,
+      "vertices": 1920,
+      "triangles": 868,
+      "bounds": [
+        [
+          -0.04484003064289261,
+          0.06794671287803895,
+          -0.045523052579449684
+        ],
+        [
+          0.04483987573827575,
+          0.11678437255134304,
+          0.05107397094121398
+        ]
+      ],
+      "materials": [
+        "LinkGrey"
+      ]
+    }
+  ]
+}

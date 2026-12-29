@@ -16,15 +16,22 @@ const header=`import * as T from './three.mjs';
 import {createRequire} from 'node:module';
 import fs from 'node:fs';
 const OUT=${JSON.stringify(OUT)};
+const ASSET_DIR=${JSON.stringify(path.join(repo,'showcase','assets','ur10e'))};
 const require=createRequire(import.meta.url);
 const {createCanvas}=require(${JSON.stringify(canvasModule)});
 const widget=()=>({style:{},textContent:'',classList:{toggle(){}}});globalThis.document={createElement:()=>createCanvas(1,1),getElementById:widget,querySelectorAll:()=>[]};
 `;
 const footer=String.raw`
+for(const n of UR_NAMES){const b=fs.readFileSync(ASSET_DIR+'/'+n+'.bin');UR_DATA.set(n,b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength));}
 scene=new T.Scene();materials();root=group('RobotGym 6 x 6 m',scene);
 buildArchitecture();bench();gantry();enclosure();cardboard();detailEnvironment();detailWorkcell();
-robotA=robot('ROBOT A',-1.03,-.65,-1);robotB=robot('ROBOT B',1.03,-.65,1);
-optimize();for(let t=0;t<=12;t+=.1){updateMotion(t);scene.updateMatrixWorld(true);scene.traverse(o=>{if(!o.matrixWorld.elements.every(Number.isFinite))throw Error('Nonfinite transform '+o.name+' time '+t);})}updateMotion(4.7);scene.updateMatrixWorld(true);
+robotA=robot('ROBOT A',-1.03,-.65,-1);robotB=robot('ROBOT B',1.03,-.65,1);buildTrajectory(robotA);buildTrajectory(robotB);
+optimize();const frames=[];
+for(let i=0;i<=120;i++){const t=i/10;updateMotion(t);scene.updateMatrixWorld(true);scene.traverse(o=>{if(!o.matrixWorld.elements.every(Number.isFinite))throw Error('Nonfinite transform '+o.name+' time '+t);});frames.push(captureRecord(t));}
+fs.writeFileSync(OUT+'/capture-sample.json',JSON.stringify({schema:'robotgym.synthetic.v1',notice:'Synthetic illustrative joint trajectory and object poses. Not hardware captures, RGB/depth frames, collision validation, or valid robot-control commands.',coordinate_system:'Three.js Y-up, metres, quaternions XYZW',duration_s:12,sampling_hz:10,phase_names:['Home','Approach','Fold','Hold/retract'],cameras:sensorCalibration(),frames}));
+console.log('Capture sample:',frames.length,'synchronized timestamps');
+if(process.argv[2]==='data-only')process.exit(0);
+updateMotion(4.7);scene.updateMatrixWorld(true);
 const gl={asset:{version:'2.0'},scene:0,scenes:[{nodes:[]}],nodes:[],meshes:[],materials:[],textures:[],images:[],samplers:[{wrapS:10497,wrapT:10497}],accessors:[],bufferViews:[],buffers:[],extensionsUsed:['KHR_texture_transform','KHR_materials_emissive_strength']};
 let chunks=[],offset=0;
 const add=(arr,type,components,target)=>{let p=Buffer.from(arr.buffer,arr.byteOffset,arr.byteLength),b=gl.bufferViews.length;gl.bufferViews.push({buffer:0,byteOffset:offset,byteLength:p.length,target});chunks.push(p);offset+=p.length;let pad=(4-offset%4)%4;if(pad){chunks.push(Buffer.alloc(pad));offset+=pad}let obj={bufferView:b,componentType:components,count:arr.length/({SCALAR:1,VEC2:2,VEC3:3}[type]),type};if(type==='VEC3'&&target===34962){let mn=[Infinity,Infinity,Infinity],mx=[-Infinity,-Infinity,-Infinity];for(let i=0;i<arr.length;i++){let j=i%3;mn[j]=Math.min(mn[j],arr[i]);mx[j]=Math.max(mx[j],arr[i]);}obj.min=mn;obj.max=mx;}gl.accessors.push(obj);return gl.accessors.length-1};
@@ -36,6 +43,6 @@ gl.buffers.push({uri:'cell.bin',byteLength:offset});fs.writeFileSync(OUT+'/cell.
 console.log('geometry',gl.meshes.length,gl.nodes.length,'textures',gl.images.length,'bytes',offset);
 `;
 fs.writeFileSync(path.join(OUT,'adapter.mjs'),header+bundle+footer);
-const result=spawnSync(process.execPath,[path.join(OUT,'adapter.mjs')],{stdio:'inherit'});
+const result=spawnSync(process.execPath,[path.join(OUT,'adapter.mjs'),process.argv[3]||''],{stdio:'inherit'});
 if(result.error)throw result.error;
 process.exit(result.status??1);

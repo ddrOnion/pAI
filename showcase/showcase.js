@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {OrbitControls} from '../vendor/OrbitControls.js';
 
-// All dimensions are metres. Original industrial concept, not vendor machine CAD.
+// All dimensions are metres. Cell geometry is original; UR10e visual meshes and nominal frames are BSD-3-Clause assets.
 const $=id=>document.getElementById(id);
 const host=$('canvas'),viewport=$('viewport');
 let scene,renderer,camera,controls,root,architecture,robotA,robotB,fold,foldL,foldR,fixture,step=0,playing=false,cycle=0,dirty=true,ready=false,currentCamera='hero';
@@ -9,6 +9,8 @@ let lastTime=0,highQuality=true,frameCount=0,lastFps=0,hotspots=[];
 const clock=new T.Clock(),DURATION=12;
 const Y=new T.Vector3(0,1,0),Z=new T.Vector3(0,0,1);
 const UP=new T.Vector3(0,1,0);
+const CAPTURE_POS=[[-1.22,2.51,-.38],[1.22,2.51,-.38],[-.66,2.51,.48],[.66,2.51,-1.13]],CAPTURE_TARGET=[0,1.08,-.1],CAPTURE_W=320,CAPTURE_H=180,CAPTURE_FOV=60;
+let sensorState=null,sensorDirty=true,sensorLast=0;
 const v=(x,y,z)=>new T.Vector3(x,y,z);
 let seed=1827;
 function rand(){seed=(1664525*seed+1013904223)>>>0;return seed/4294967296}
@@ -55,7 +57,7 @@ function noiseMaps(kind,w=768){
  }nctx.putImageData(ni,0,0);rctx.putImageData(ri,0,0);return [tex(c),tex(nc,false),tex(rc,false)];
 }
 function materials(){
- const sets={};for(const k of ['concrete','steel','card','paint','rubber','wall','yellow','powder'])sets[k]=noiseMaps(k);
+ const sets={};for(const k of ['concrete','steel','card','paint','rubber','wall','yellow','powder'])sets[k]=noiseMaps(k,['concrete','steel'].includes(k)?2048:1024);
  const maps=(k,repeat=1,normal=.7)=>{const a=sets[k].map(t=>t.clone());a.forEach(t=>{t.repeat.set(repeat,repeat);t.needsUpdate=true});return {map:a[0],normalMap:a[1],roughnessMap:a[2],normalScale:new T.Vector2(normal,normal)}};
  MAT.floor=phys('Sealed trowelled concrete',0xffffff,.05,1,{...maps('concrete',1.2,.75),clearcoat:.28,clearcoatRoughness:.55});
  MAT.steel=phys('Brushed anodized aluminium',0xffffff,.83,1,{...maps('steel',1,.7),anisotropy:.52});
@@ -82,6 +84,10 @@ function materials(){
  MAT.green=std('Status LED',0x69f0b6,.15,.37,{emissive:0x3ae29c,emissiveIntensity:3});
  MAT.blueLed=std('Sensor LED',0x6ac6ee,.12,.36,{emissive:0x1d9bec,emissiveIntensity:2.4});
  MAT.blackText=std('Printed dark label',0x15262c,.04,.8);
+ MAT.urLight=phys('UR10e satin aluminium links',0xd2d5d4,.72,.29,{clearcoat:.12,clearcoatRoughness:.42});
+ MAT.urBlue=phys('UR10e blue polymer caps',0x79afca,.12,.40,{clearcoat:.36,clearcoatRoughness:.25});
+ MAT.urJoint=phys('UR10e cast joint housings',0x62686a,.52,.40,{clearcoat:.12});
+ MAT.urBlack=std('UR10e seals',0x202326,.04,.77);
  MAT.whiteText=std('Printed marking',0xdce6e4,.02,.65);
 }
 function geobox(w,h,d,b=0){
@@ -311,9 +317,9 @@ function gantry(){
  for(let z of [zB,zF])profile('Long capture rail',G,[xL,H,z],[xR,H,z],.085);
  for(let x of [xL,xR])profile('Cross capture rail',G,[x,H,zB],[x,H,zF],.085);
  for(let z of [-.37])profile('Central sensor rail',G,[xL,H,z],[xR,H,z],.065);
- const cams=[[-1.22,2.51,-.38],[1.22,2.51,-.38],[-.66,2.51,.48],[.66,2.51,-1.13]];
+ const cams=CAPTURE_POS;
  for(let i=0;i<cams.length;i++){
-   const [x,y,z]=cams[i];box('Sensor mounting cradle',G,x,y+.07,z,.15,.12,.12,MAT.steel,.007);lensCamera('RGB-D camera '+(i+1),G,x,y,z,[0,1.08,-.1]);
+   const [x,y,z]=cams[i];box('Sensor mounting cradle',G,x,y+.07,z,.15,.12,.12,MAT.steel,.007);lensCamera('RGB-D camera '+(i+1),G,x,y,z,CAPTURE_TARGET);
    tube('Sensor synchronization harness',G,[[x,y+.035,z],[x,y+.12,z],[x,H+.055,z],[x*.40,H+.055,z],[0,H+.055,-.37],[1.84,H+.055,-.37],[1.84,H+.055,-1.17],[1.84,2.39,-1.17],[1.84,1.05,-1.17]],.010,MAT.rubber);
  }
  LEDbar(G,0,H-.077,zB+.20,2.25);
@@ -409,46 +415,121 @@ function gripper(parent){
  }
  return{g,jaws}
 }
-function robot(name,x,z,side){
- const R=group(name,root),bY=1.08;
- const base=group('Bolted mounting base',R,x,bY,z);
- // 70 mm machined adapter mates the robot base to the 1.01 m worktop.
- cylinder('Machined robot mounting adapter',base,0,-.035,0,.207,.070,MAT.steel,.207,64);
- cylinder('Thin anti-vibration shim',base,0,-.071,0,.209,.005,MAT.rubber,.209,64);
- for(let i=0;i<8;i++){const a=(i+.5)*Math.PI/4;bolt(base,Math.cos(a)*.193,-.002,Math.sin(a)*.193,.010,MAT.dark);}
-
- cylinder('Robot mount plate',base,0,.022,0,.19,.044,MAT.steel,.19,48);
- for(let i=0;i<8;i++){const a=i*Math.PI/4;bolt(base,Math.cos(a)*.155,.045,Math.sin(a)*.155,.012)}
- cylinder('Rotary base',base,0,.095,0,.146,.113,MAT.dark,.135,48);
- cylinder('Rotary shell',base,0,.171,0,.134,.068,MAT.white,.121,48);cylinder('Status band',base,0,.194,0,.124,.024,MAT.teal,.124,48);
- cylinder('Turntable hub',base,0,.241,0,.106,.071,MAT.black,.105,40);
- box('Base power inlet',base,0,.119,.135,.104,.073,.026,MAT.black,.005);
- for(let x of [-.027,.027]){let conn=cylinder('Sealed power connector',base,x,.122,.155,.017,.030,MAT.chrome,.017,16);conn.rotation.x=Math.PI/2;}
- label('Robot asset ID',base,side<0?'RG / A01':'RG / B01',0,.175,.138,.105,.028,{bg:'#f0eee7',color:'#1b2829',size:.55});
- const shoulder=joint('Axis 2 shoulder actuator',R,.120,.155),elbow=joint('Axis 3 elbow actuator',R,.100,.132),wrist=joint('Axis 4 wrist actuator',R,.076,.108),wrist2=joint('Axis 5 / 6 flange',R,.059,.075);
- const L1=.70,L2=.70,upper=taperedLink('Upper link',R,L1,.094,.082),lower=taperedLink('Forearm link',R,L2,.078,.062);
- const end=gripper(R);
- const wire=group('Tool cable harness',R);
- const cables=[...Array(12)].map((_,j)=>cylinder('Flexible cable segment',wire,0,0,0,.016,.11,MAT.rubber,.016,10));
- const S=v(x,bY+.312,z),home=v(side*.60,1.60,.06);
- return {R,base,shoulder,elbow,wrist,wrist2,upper,lower,end,cables,S,home,L1,L2,side}
+// Official UR10e URDF visual offsets and nominal joint origins (metres, radians).
+// The seven meshes are converted from the BSD-3-Clause ROS2 visual DAE files.
+const UR_NAMES=['base','shoulder','upperarm','forearm','wrist1','wrist2','wrist3'];
+const UR_DATA=new Map(),UR_GEOMETRY=new Map();
+const UR_ORIGINS=[
+ [0,0,.1807,0,0,0],[0,0,0,Math.PI/2,0,0],[-.6127,0,0,0,0,0],
+ [-.57155,0,.17415,0,0,0],[0,-.11985,0,Math.PI/2,0,0],[0,.11655,0,Math.PI/2,Math.PI,Math.PI]
+];
+const UR_VISUAL=[
+ [0,0,0,0,0,Math.PI],[0,0,0,0,0,Math.PI],[0,0,.1762,Math.PI/2,0,-Math.PI/2],
+ [0,0,.0393,Math.PI/2,0,-Math.PI/2],[0,0,-.135,Math.PI/2,0,0],
+ [0,0,-.120,0,0,0],[0,-.0005,-.1168,Math.PI/2,0,0]
+];
+async function loadURAssets(){
+ await Promise.all(UR_NAMES.map(async name=>{
+  const r=await fetch('./assets/ur10e/'+name+'.bin');if(!r.ok)throw Error('Missing UR10e mesh '+name);UR_DATA.set(name,await r.arrayBuffer());
+ }));
 }
-function orient(obj,position,axis){obj.position.copy(position);obj.quaternion.setFromUnitVectors(Y,axis.clone().normalize());}
-function pose(r,target,grip=0){
- // Analytic 2-link IK visual approximation. Target is tool flange; no collision physics.
- const S=r.S,d0=target.clone().sub(S),l=clamp(d0.length(),.09,r.L1+r.L2-.015),u=d0.clone().normalize();
- const W=S.clone().addScaledVector(u,l);let perp=UP.clone().addScaledVector(u,-UP.dot(u));
- if(perp.lengthSq()<.01)perp.set(r.side,0,0);perp.normalize();
- let a=(r.L1*r.L1-r.L2*r.L2+l*l)/(2*l),h=Math.sqrt(Math.max(.001,r.L1*r.L1-a*a));
- const E=S.clone().addScaledVector(u,a).addScaledVector(perp,h);
- const a1=E.clone().sub(S).normalize(),a2=W.clone().sub(E).normalize();let axis=new T.Vector3().crossVectors(a1,a2).normalize();if(axis.lengthSq()<.01)axis.set(0,0,1);
- orient(r.shoulder,S,axis);orient(r.elbow,E,axis);orient(r.wrist,W,axis);orient(r.wrist2,W.clone().add(v(0,-.05,0)),Y);
- orient(r.upper,S.clone().add(E).multiplyScalar(.5),a1);orient(r.lower,E.clone().add(W).multiplyScalar(.5),a2);
- r.end.g.position.copy(W).add(v(0,-.095,0));r.end.g.rotation.y=r.side*Math.PI/2;
- const opening=lerp(.069,.031,grip);r.end.jaws.forEach((j,i)=>j.position.x=(i===0?-1:1)*opening);
- // Cable is rendered as a smooth chain alongside forearm so it follows the elbow.
- let path=new T.CatmullRomCurve3([S.clone().add(v(r.side*.10,.05,-.08)),E.clone().add(v(r.side*.10,.04,-.05)),E.clone().lerp(W,.5).add(v(r.side*.075,.06,-.06)),W.clone().add(v(.025,-.025,-.06)),W.clone().add(v(0,-.16,-.035))]);
- for(let i=0;i<r.cables.length;i++){const A=path.getPoint(i/r.cables.length),B=path.getPoint((i+1)/r.cables.length),d=B.clone().sub(A),o=r.cables[i];o.position.copy(A.add(B).multiplyScalar(.5));o.quaternion.setFromUnitVectors(Y,d.clone().normalize());o.scale.y=d.length()/.11*1.05}
+function urParts(name){
+ if(UR_GEOMETRY.has(name))return UR_GEOMETRY.get(name);
+ const raw=UR_DATA.get(name);if(!raw)throw Error('UR mesh not loaded: '+name);
+ const d=new DataView(raw),count=d.getUint32(4,true);if(d.getUint32(0,false)!==0x55524d31)throw Error('Bad URM1 header');
+ let offset=8,parts=[];
+ for(let p=0;p<count;p++){
+  const material=d.getUint32(offset,true),nv=d.getUint32(offset+4,true),ni=d.getUint32(offset+8,true);offset+=12;
+  const P=new Float32Array(nv*3),N=new Float32Array(nv*3),UV=new Float32Array(nv*2),I=new Uint16Array(ni);
+  for(let i=0;i<P.length;i++,offset+=2)P[i]=d.getInt16(offset,true)/20000;
+  for(let i=0;i<N.length;i++,offset++)N[i]=d.getInt8(offset)/127;
+  if(offset%2)offset++;
+  for(let i=0;i<ni;i++,offset+=2)I[i]=d.getUint16(offset,true);
+  for(let i=0;i<nv;i++){UV[i*2]=Math.atan2(P[i*3+1],P[i*3])/(2*Math.PI)+.5;UV[i*2+1]=P[i*3+2]*3}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(P,3));g.setAttribute('normal',new T.BufferAttribute(N,3));g.setAttribute('uv',new T.BufferAttribute(UV,2));g.setIndex(new T.BufferAttribute(I,1));g.computeBoundingSphere();
+  parts.push({g,material});
+ }
+ UR_GEOMETRY.set(name,parts);return parts;
+}
+function rpy(obj,p){obj.position.set(p[0],p[1],p[2]);obj.rotation.set(p[3],p[4],p[5],'ZYX');return obj;}
+function attachUR(parent,name,index){
+ const visual=rpy(group('UR10e '+name+' visual',parent),UR_VISUAL[index]);
+ const mats=[MAT.urLight,MAT.urBlue,MAT.urJoint,MAT.urBlack,MAT.urLight];
+ for(const p of urParts(name))mesh('UR10e '+name, p.g,mats[p.material]||MAT.urLight,visual);
+}
+const IK_Q=new T.Quaternion().setFromAxisAngle(v(1,0,0),Math.PI/2); // tool0 +Z down in scene coordinates
+function robot(name,x,z,side){
+ const R=group(name,root),bY=1.062;
+ const base=group('Machined mounting pedestal',R,x,bY,z);
+ cylinder('Stainless 50 mm adapter',base,0,-.025,0,.151,.050,MAT.steel,.151,64);
+ for(let i=0;i<8;i++){const a=(i+.5)*Math.PI/4;bolt(base,Math.cos(a)*.13,-.002,Math.sin(a)*.13,.008,MAT.dark);}
+ const zUp=group('REP-103 base link',R,x,bY,z);zUp.rotation.x=-Math.PI/2;
+ const mount=group('base_link_inertia',zUp);mount.rotation.z=Math.PI;attachUR(mount,'base',0);
+ const joints=[];let link=mount;
+ for(let i=0;i<6;i++){
+  const origin=rpy(group('UR10e nominal origin '+(i+1),link),UR_ORIGINS[i]);
+  const joint=group('UR10e revolute joint '+(i+1),origin);joints.push(joint);
+  attachUR(joint,UR_NAMES[i+1],i+1);link=joint;
+ }
+ const flange=rpy(group('UR flange',link),[0,0,0,0,-Math.PI/2,-Math.PI/2]);
+ const tool0=rpy(group('ROS tool0',flange),[0,0,0,Math.PI/2,0,Math.PI/2]);
+ const end=gripper(tool0);end.g.rotation.x=-Math.PI/2;
+ const home=v(side*.65,1.62,.045);
+ label('Cell robot ID',base,side<0?'A / UR10e':'B / UR10e',0,-.012,.152,.17,.034,{bg:'#273033',color:'#e7ede9',size:.52});
+ return {R,base,joints,tool0,end,home,side,q:new Array(6).fill(0),samples:[],errors:[]};
+}
+function applyQ(r,q){for(let k=0;k<6;k++)r.joints[k].rotation.z=q[k];r.R.updateWorldMatrix(true,true);}
+function solveLinear(A,b){
+ let n=b.length,M=A.map((r,i)=>[...r,b[i]]);
+ for(let i=0;i<n;i++){let p=i;for(let j=i+1;j<n;j++)if(Math.abs(M[j][i])>Math.abs(M[p][i]))p=j;
+  [M[i],M[p]]=[M[p],M[i]];const d=M[i][i];if(Math.abs(d)<1e-11)return new Array(n).fill(0);
+  for(let j=i;j<=n;j++)M[i][j]/=d;
+  for(let k=0;k<n;k++)if(k!==i){let m=M[k][i];for(let j=i;j<=n;j++)M[k][j]-=m*M[i][j]}
+ }return M.map(r=>r[n]);
+}
+function ik(r,target,seed,iters=90){
+ let q=seed.slice(),err=Infinity,ang=Infinity;
+ for(let it=0;it<iters;it++){
+  applyQ(r,q);const p=r.tool0.getWorldPosition(v(0,0,0)),rot=r.tool0.getWorldQuaternion(new T.Quaternion());
+  const e=target.clone().sub(p),dq=IK_Q.clone().multiply(rot.invert());if(dq.w<0)dq.set(-dq.x,-dq.y,-dq.z,-dq.w);
+  const len=Math.hypot(dq.x,dq.y,dq.z),angle=2*Math.atan2(len,Math.max(0,dq.w)),w=len>1e-9?angle/len:2;
+  const a=v(dq.x*w,dq.y*w,dq.z*w);err=e.length();ang=a.length();
+  if(err<.0012&&ang<.012)break;
+  const weight=.34,E=[e.x,e.y,e.z,a.x*weight,a.y*weight,a.z*weight],J=[];
+  for(const j of r.joints){const op=j.getWorldPosition(v(0,0,0)),axis=Z.clone().applyQuaternion(j.getWorldQuaternion(new T.Quaternion())),t=axis.clone().cross(p.clone().sub(op));J.push([t.x,t.y,t.z,axis.x*weight,axis.y*weight,axis.z*weight]);}
+  const damping=.033,A=J.map((u,i)=>J.map((z,j)=>u.reduce((sum,t,k)=>sum+t*z[k],0)+(i===j?damping*damping:0))),b=J.map(u=>u.reduce((sum,t,k)=>sum+t*E[k],0)),delta=solveLinear(A,b);
+  q=q.map((v,k)=>v+clamp(delta[k],-.18,.18));
+ }
+ applyQ(r,q);
+ const pos=r.tool0.getWorldPosition(v(0,0,0)),rot=r.tool0.getWorldQuaternion(new T.Quaternion());
+ err=pos.distanceTo(target);ang=rot.angleTo(IK_Q);
+ const heights=r.joints.map(j=>j.getWorldPosition(v(0,0,0)).y);
+ const penalty=heights.slice(1).reduce((a,h)=>a+Math.max(0,1.095-h)*10,0);
+ return {q,err,ang,penalty,heights};
+}
+function motionTarget(r,t){
+ const alpha=seg(t,4,8)*Math.PI/2;
+ const point=v(r.side*(.27+.185*Math.cos(alpha)),1.071+.044+.185*Math.sin(alpha)+.245,-.18);
+ return r.home.clone().lerp(point,seg(t,1,3)).lerp(r.home,seg(t,9,11.7));
+}
+function buildTrajectory(r){
+ let best=null,bestScore=Infinity;
+ for(const pan of [-Math.PI,-Math.PI/2,0,Math.PI/2,Math.PI])for(const elbow of [-1,1]){
+  const seed=[pan,-1.6,elbow*1.75,-1.6,-Math.PI/2,0],a=ik(r,r.home,seed,130);
+  const score=a.err*50+a.ang+a.penalty+Math.max(0,1.50-a.heights[2])*2 +a.q.reduce((a,q)=>a+Math.abs(q)*.005,0);
+  if(score<bestScore){best=a;bestScore=score;}
+ }
+ let q=best.q;
+ for(let i=0;i<=120;i++){
+  let t=i/10,a=ik(r,motionTarget(r,t),q,40);q=a.q;r.samples.push(q.slice());r.errors.push([a.err,a.ang]); 
+ }
+ applyQ(r,r.samples[0]);
+ console.log('UR10e',r.side,'max TCP error',Math.max(...r.errors.map(x=>x[0])).toFixed(4),'m; max angle',Math.max(...r.errors.map(x=>x[1])).toFixed(4),'rad');
+}
+function pose(r,t,grip=0){
+ const f=clamp(t*10,0,120),i=Math.floor(f),j=Math.min(120,i+1),q=r.samples[i].map((x,k)=>lerp(x,r.samples[j][k],f-i));
+ r.q=q;applyQ(r,q);
+ const opening=lerp(.062,.027,grip);r.end.jaws.forEach((j,i)=>j.position.x=(i===0?-1:1)*opening);
 }
 function cardboard(){
  fixture=group('Folding fixture and workpiece',root,0,1.071,-.18);
@@ -506,7 +587,7 @@ function optimize(){
  batchMeshes(fixture,fixture.children.filter(o=>o!==fold));
  batchMeshes(fold,fold.children.filter(o=>o!==foldL&&o!==foldR));batchMeshes(foldL);batchMeshes(foldR);
  for(const r of [robotA,robotB]){
-  for(const p of [r.base,r.shoulder,r.elbow,r.wrist,r.wrist2,r.upper,r.lower])batchMeshes(p);
+  batchMeshes(r.base);
   batchMeshes(r.end.g,r.end.g.children.filter(o=>!r.end.jaws.includes(o)));
   for(const j of r.end.jaws)batchMeshes(j)
  }
@@ -516,14 +597,53 @@ function updateMotion(time){
  let approach=seg(t,1,3),folding=seg(t,4,8),retreat=seg(t,9,11.7);
  const alpha=folding*Math.PI/2;
  foldL.rotation.z=-alpha;foldR.rotation.z=alpha;
- const flapPoint=(s)=>v(s*(.27+.185*Math.cos(alpha)),1.071+.044+.185*Math.sin(alpha)+.325,-.18);
- const target=(r)=>{const a=r.home.clone().lerp(flapPoint(r.side),approach);return a.lerp(r.home,retreat)};
- pose(robotA,target(robotA),seg(t,2.7,3.5)*(1-seg(t,8.6,9.4)));
- pose(robotB,target(robotB),seg(t,2.7,3.5)*(1-seg(t,8.6,9.4)));
+ pose(robotA,t,seg(t,2.7,3.5)*(1-seg(t,8.6,9.4)));
+ pose(robotB,t,seg(t,2.7,3.5)*(1-seg(t,8.6,9.4)));
  const p=t<1?0:t<4?1:t<8?2:3;if(step!==p||!$('phase-name').textContent){step=p;updatePhase()}
  $('timeline').value=Math.round(t/DURATION*1000);
  $('progress-fill').style.width=t/DURATION*100+'%';
- $('time').textContent=t.toFixed(1).padStart(4,'0')+' / 12.0 s';dirty=true;
+ $('time').textContent=t.toFixed(1).padStart(4,'0')+' / 12.0 s';dirty=true;sensorDirty=true;
+}
+// Synthetic capture uses the same scene geometry and trajectory; cameras are nominal,
+ // not calibrated hardware. Poses use world metres, Y up, and XYZW quaternions.
+function captureCamera(i){
+ const c=new T.PerspectiveCamera(CAPTURE_FOV,CAPTURE_W/CAPTURE_H,.05,10);
+ const pos=v(...CAPTURE_POS[i]),target=v(...CAPTURE_TARGET);c.position.copy(pos).addScaledVector(target.clone().sub(pos).normalize(),.09);c.lookAt(target);c.updateMatrixWorld(true);return c;
+}
+const rounded=x=>Math.round(x*1e6)/1e6;
+function worldPose(o){return {position_m:o.getWorldPosition(v(0,0,0)).toArray().map(rounded),quaternion_xyzw:o.getWorldQuaternion(new T.Quaternion()).toArray().map(rounded)}}
+function sensorCalibration(){const f=CAPTURE_H/(2*Math.tan(CAPTURE_FOV*Math.PI/360));return CAPTURE_POS.map((_,i)=>({id:'rgbd_'+(i+1),width:CAPTURE_W,height:CAPTURE_H,intrinsics:{fx:rounded(f),fy:rounded(f),cx:CAPTURE_W/2,cy:CAPTURE_H/2},camera_to_world:worldPose(captureCamera(i)),convention:'Three.js camera: +X right, +Y up, -Z forward; image pixel origin top-left'}))}
+function captureRecord(t){
+ scene.updateMatrixWorld(true);
+ const r=(obj)=>({joint_rad:obj.q.map(rounded),tool0_world:worldPose(obj.tool0)});
+ return {timestamp_ms:Math.round(t*1000),phase:step,robot_a:r(robotA),robot_b:r(robotB),carton_world:worldPose(fold),left_flap_world:worldPose(foldL),right_flap_world:worldPose(foldR),flap_angles_rad:[rounded(foldL.rotation.z),rounded(foldR.rotation.z)]};
+}
+function initSensor(){
+ const rt=new T.WebGLRenderTarget(CAPTURE_W,CAPTURE_H,{type:T.UnsignedByteType,depthBuffer:true});
+ const depthMat=new T.ShaderMaterial({toneMapped:false,vertexShader:'varying float viewZ;void main(){vec4 p=modelViewMatrix*vec4(position,1.0);viewZ=-p.z;gl_Position=projectionMatrix*p;}',fragmentShader:'varying float viewZ;void main(){float d=1.0-clamp((viewZ-0.2)/3.8,0.0,1.0);gl_FragColor=vec4(vec3(d),1.0);}'});
+ sensorState={rt,depthMat,cameras:CAPTURE_POS.map((_,i)=>captureCamera(i)),pixels:new Uint8Array(CAPTURE_W*CAPTURE_H*4)};
+}
+function sensorPixels(id,gamma){
+ const {rt,pixels}=sensorState,ctx=$(id).getContext('2d');renderer.readRenderTargetPixels(rt,0,0,CAPTURE_W,CAPTURE_H,pixels);
+ const data=ctx.createImageData(CAPTURE_W,CAPTURE_H);
+ for(let y=0;y<CAPTURE_H;y++)for(let x=0;x<CAPTURE_W;x++){const a=((CAPTURE_H-1-y)*CAPTURE_W+x)*4,b=(y*CAPTURE_W+x)*4;
+ for(let k=0;k<3;k++){let z=pixels[a+k]/255;if(gamma)z=z<=.0031308?12.92*z:1.055*Math.pow(z,1/2.4)-.055;data.data[b+k]=Math.round(z*255)}data.data[b+3]=255}
+ ctx.putImageData(data,0,0);
+}
+function drawCapture(now){
+ if(!$('capture-panel').open||!sensorDirty||now-sensorLast<220)return;
+ sensorDirty=false;sensorLast=now;
+ try{
+  if(!sensorState)initSensor();
+  const {rt,depthMat,cameras}=sensorState,c=cameras[Number($('sensor-select').value)],bg=scene.background,over=scene.overrideMaterial,fog=scene.fog,transparent=[];
+  try{
+   renderer.setRenderTarget(rt);renderer.render(scene,c);sensorPixels('sensor-rgb',true);
+   scene.traverse(o=>{if(o.isMesh&&o.visible&&o.material.transparent){transparent.push(o);o.visible=false}});
+   scene.background=new T.Color(0);scene.fog=null;scene.overrideMaterial=depthMat;renderer.render(scene,c);sensorPixels('sensor-depth',false);
+  }finally{scene.background=bg;scene.fog=fog;scene.overrideMaterial=over;transparent.forEach(o=>o.visible=true);renderer.setRenderTarget(null);}
+  const d=captureRecord(cycle);$('capture-status').textContent='t = '+d.timestamp_ms+' ms · SYNTHETIC';
+  $('capture-pose').textContent='Robot A  tool0: '+d.robot_a.tool0_world.position_m.map(x=>x.toFixed(3)).join(', ')+' m';
+ }catch(err){console.warn('Virtual sensor preview unavailable',err);$('capture-status').textContent='相機預覽不可用；仍可下載合成軌跡';$('sensor-select').disabled=true;}
 }
 const phases=['待命與定位','接近與夾持','同步折疊','保壓與回位'];
 function updatePhase(){$('phase-name').textContent=phases[step];document.querySelectorAll('[data-step]').forEach(el=>el.classList.toggle('active',Number(el.dataset.step)===step))}
@@ -582,7 +702,7 @@ function drawScene(){
  film.mat.uniforms.projScale.value=film.rt.height*.5*camera.projectionMatrix.elements[5];
  try{renderer.setRenderTarget(film.rt);renderer.render(scene,camera);renderer.setRenderTarget(null);renderer.render(film.scene,film.camera);}catch(e){console.warn('Cinematic rendering disabled:',e);renderer.setRenderTarget(null);film.rt.dispose();film.mat.dispose();film=null;renderer.render(scene,camera);$('render-status').textContent='PBR · 1:1 · WEBGL2';}
 }
-function init(){
+async function init(){
  renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.65));renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.95;
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
  host.appendChild(renderer.domElement);
@@ -590,7 +710,7 @@ function init(){
  camera=new T.PerspectiveCamera(44,1,.035,65);camera.position.set(4.05,2.53,5.70);
  controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,1.48,-.38);controls.enableDamping=true;controls.dampingFactor=.085;controls.minDistance=1.15;controls.maxDistance=13;controls.maxPolarAngle=Math.PI/2-.025;
  controls.addEventListener('change',()=>{dirty=true});controls.update();initFilm();
- makeEnvironment();materials();
+ makeEnvironment();await loadURAssets();materials();
  const ambient=new T.HemisphereLight(0xc5e2ff,0x626f63,.56);scene.add(ambient);
  const key=new T.DirectionalLight(0xffe9ce,1.55);key.position.set(3.7,6,4.7);key.castShadow=true;key.shadow.mapSize.set(3072,3072);key.shadow.camera.left=-5.2;key.shadow.camera.right=5.2;key.shadow.camera.top=5.2;key.shadow.camera.bottom=-5.2;key.shadow.camera.near=.3;key.shadow.camera.far=20;key.shadow.bias=-.00015;key.shadow.normalBias=.013;key.shadow.radius=3.5;scene.add(key);
  const fill=new T.DirectionalLight(0xaecfff,.48);fill.position.set(-5,3,1);scene.add(fill);
@@ -602,7 +722,7 @@ function init(){
  root=group('RobotGym 6 x 6 metre showcase',scene);
  let stage=mesh('Studio surrounding floor',new T.PlaneGeometry(80,80),std('Surrounding dark floor',0x1f2e35,.02,.87),scene,0,-.263,0,false);stage.rotation.x=-Math.PI/2;
  buildArchitecture();bench();gantry();enclosure();cardboard();detailEnvironment();detailWorkcell();
- robotA=robot('ROBOT A · primary arm',-1.03,-.65,-1);robotB=robot('ROBOT B · secondary arm',1.03,-.65,1);
+ robotA=robot('ROBOT A · UR10e',-1.03,-.65,-1);robotB=robot('ROBOT B · UR10e',1.03,-.65,1);buildTrajectory(robotA);buildTrajectory(robotB);
  optimize();
  for(const [name,pos] of [['ROBOT A',[-1.03,1.95,-.65]],['ROBOT B',[1.03,1.95,-.65]],['RGB-D × 4',[0,2.73,-.37]],['6D POSE / FIXTURE',[0,1.18,-.18]],['EDGE COMPUTE',[2.34,1.53,-.8]]]){
   const e=document.createElement('div');e.className='hotspot';e.textContent=name;e.hidden=true;$('hotspots').append(e);hotspots.push({e,p:v(...pos)})
@@ -626,10 +746,12 @@ function placeLabels(){for(const {e,p} of hotspots){if(!$('labels').checked){e.h
 function render(now){requestAnimationFrame(render);if(!ready)return;let delta=Math.min(.08,(now-lastTime)/1000||0);lastTime=now;
  if(playing){cycle=Math.min(DURATION,cycle+delta);updateMotion(cycle);renderer.shadowMap.needsUpdate=true;if(cycle>=DURATION)setPlaying(false)}
  controls.update();
- if(dirty){dirty=false;try{drawScene();placeLabels()}catch(e){ready=false;staticPreview(e)}}
+ if(dirty){dirty=false;try{drawScene();placeLabels();sensorDirty=true}catch(e){ready=false;staticPreview(e)}}
+ if(ready)drawCapture(now);
 }
 function zoom(f){if(!ready)return;let d=camera.position.clone().sub(controls.target),l=clamp(d.length()*f,controls.minDistance,controls.maxDistance);camera.position.copy(controls.target).add(d.normalize().multiplyScalar(l));controls.update();dirty=true}
 function bind(){
+ $('capture-panel').addEventListener('toggle',()=>{sensorDirty=true});$('sensor-select').addEventListener('change',()=>{sensorDirty=true});
  document.querySelectorAll('[data-camera]').forEach(b=>b.addEventListener('click',()=>setCamera(b.dataset.camera)));
  $('play').addEventListener('click',()=>{if(ready)setPlaying(!playing)});$('restart').addEventListener('click',()=>{if(ready){setPlaying(false);cycle=0;updateMotion(0);updatePhase();setPlaying(false);renderer.shadowMap.needsUpdate=true}});
  $('timeline').addEventListener('input',e=>{if(!ready)return;setPlaying(false);cycle=Number(e.target.value)/1000*DURATION;updateMotion(cycle);updatePhase();setPlaying(false);renderer.shadowMap.needsUpdate=true});
@@ -640,15 +762,16 @@ function bind(){
 }
 function staticPreview(error){
  console.warn('Switching to offline-rendered preview:',error);
- const fallback=document.createElement('img');fallback.className='static-preview';fallback.alt='同一工站模型的 Blender 光照渲染預覽';fallback.src='./preview.jpg?v=3';host.replaceChildren(fallback);
+ const fallback=document.createElement('img');fallback.className='static-preview';fallback.alt='同一工站模型的 Blender 光照渲染預覽';fallback.src='./preview.jpg?v=4';host.replaceChildren(fallback);
  viewport.classList.add('static-mode');
- $('loading').hidden=true;$('render-status').textContent='CYCLES · V2 靜態預覽';
+ $('sensor-select').disabled=true;$('capture-status').textContent='WebGL 不可用；仍可下載合成軌跡與虛擬相機標定';$('sensor-views').hidden=true;
+ $('loading').hidden=true;$('render-status').textContent='CYCLES · V3 靜態預覽';
  document.querySelector('.controls-hint').textContent='此瀏覽器無法初始化 WebGL 2 · 使用靜態渲染預覽';
  document.querySelector('.topmeta .led').nextElementSibling.textContent='STATIC PREVIEW';
  for(const id of ['play','restart','timeline','labels','shell','quality','zoom-in','zoom-out'])$(id).disabled=true;
  document.querySelector('.helper').textContent='即時動畫需啟用 WebGL 2；此處呈現同一模型的離線渲染。';
- function choose(name){fallback.src=({hero:'./preview.jpg?v=3',task:'./preview-close.jpg?v=3',operator:'./preview-operator.jpg?v=3',vision:'./preview-top.jpg?v=3'})[name];document.querySelectorAll('[data-camera]').forEach(b=>{let on=b.dataset.camera===name;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on))})}
+ function choose(name){fallback.src=({hero:'./preview.jpg?v=4',task:'./preview-close.jpg?v=4',operator:'./preview-operator.jpg?v=4',vision:'./preview-top.jpg?v=4'})[name];document.querySelectorAll('[data-camera]').forEach(b=>{let on=b.dataset.camera===name;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on))})}
  document.querySelectorAll('[data-camera]').forEach(b=>{if(['hero','task','operator','vision'].includes(b.dataset.camera))b.addEventListener('click',()=>choose(b.dataset.camera));else b.disabled=true});$('reset').addEventListener('click',()=>choose('hero'));
 }
 bind();
-try{init()}catch(e){console.error(e);staticPreview(e);}
+init().catch(e=>{console.error(e);staticPreview(e);});

@@ -28,9 +28,9 @@ m=bpy.data.materials.new('Surrounding graphite');m.diffuse_color=(.025,.035,.037
 bpy.context.object.data.materials.append(m)
 sc.world=bpy.data.worlds.new('Ambient sky');sc.world.use_nodes=True
 sc.world.node_tree.nodes['Background'].inputs[0].default_value=(.24,.32,.39,1);sc.world.node_tree.nodes['Background'].inputs[1].default_value=.15
-sc.render.engine='CYCLES';sc.cycles.samples=56;sc.cycles.use_denoising=False;sc.cycles.use_adaptive_sampling=True;sc.cycles.adaptive_threshold=.075;sc.cycles.max_bounces=7;sc.cycles.diffuse_bounces=4;sc.cycles.glossy_bounces=4;sc.cycles.transparent_max_bounces=12
+sc.render.engine='CYCLES';sc.cycles.samples=64;sc.cycles.use_denoising=False;sc.cycles.use_adaptive_sampling=True;sc.cycles.adaptive_threshold=.07;sc.cycles.max_bounces=7;sc.cycles.diffuse_bounces=4;sc.cycles.glossy_bounces=4;sc.cycles.transparent_max_bounces=12
 sc.cycles.sample_clamp_indirect=5
-sc.view_settings.view_transform='AgX';sc.view_settings.look='AgX - Medium High Contrast';sc.view_settings.exposure=-.28
+sc.view_settings.view_transform='AgX';sc.view_settings.look='AgX - Medium High Contrast';sc.view_settings.exposure=-.48
 sc.render.resolution_x=1280;sc.render.resolution_y=896;sc.render.resolution_percentage=100
 sc.render.image_settings.file_format='JPEG';sc.render.image_settings.quality=94
 cam=bpy.data.cameras.new('Cell 01 camera');o=bpy.data.objects.new('Cell 01 camera',cam);sc.collection.objects.link(o);sc.camera=o
@@ -42,6 +42,10 @@ def render(name,pos,target,lens,aperture=None):
  if aperture:cam.dof.focus_distance=(o.location-Vector(v(*target))).length;cam.dof.aperture_fstop=aperture
  sc.render.filepath=str(out/(name+'.jpg'))
  bpy.ops.render.render(write_still=True)
+if len(args)>2 and args[2]=='quick':
+ sc.render.resolution_x=640;sc.render.resolution_y=448;sc.cycles.samples=16
+ render('quick',(1.75,2.10,2.95),(0,1.45,-.27),36)
+ sys.exit(0)
 render('preview',(4.05,2.53,5.70),(0,1.48,-.38),34)
 render('preview-close',(1.75,2.10,2.95),(0,1.45,-.27),36,7.1)
 # additional fallback views are lower resolution but actual geometry
