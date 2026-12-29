@@ -1,5 +1,5 @@
 """Bakes stills directly from the exported live 80-ping model. Requires Blender 4.x."""
-import bpy, math, sys, json
+import bpy, math, sys, json, os
 from pathlib import Path
 from mathutils import Vector
 args=sys.argv[sys.argv.index('--')+1:]
@@ -31,10 +31,10 @@ for mat in bpy.data.materials:
  p=next((n for n in mat.node_tree.nodes if n.type=='BSDF_PRINCIPLED'),None)
  if p and .035<p.inputs['Alpha'].default_value<.15 and p.inputs['Roughness'].default_value<.2:
   p.inputs['Alpha'].default_value*=.38
-sc.render.engine='CYCLES';sc.cycles.samples=10;sc.cycles.use_denoising=False;sc.cycles.use_adaptive_sampling=True;sc.cycles.adaptive_threshold=.16;sc.cycles.max_bounces=6;sc.cycles.diffuse_bounces=3;sc.cycles.glossy_bounces=3;sc.cycles.transparent_max_bounces=8;sc.cycles.sample_clamp_indirect=5
+sc.render.engine='CYCLES';sc.cycles.samples=int(os.getenv('RG_SAMPLES','28'));sc.cycles.use_denoising=False;sc.cycles.use_adaptive_sampling=True;sc.cycles.adaptive_threshold=.08;sc.cycles.max_bounces=6;sc.cycles.diffuse_bounces=3;sc.cycles.glossy_bounces=3;sc.cycles.transparent_max_bounces=8;sc.cycles.sample_clamp_indirect=5
 sc.view_settings.view_transform='AgX';sc.view_settings.look='AgX - Medium High Contrast';sc.view_settings.exposure=-1.25
-sc.render.resolution_x=800;sc.render.resolution_y=500;sc.render.resolution_percentage=100
-sc.render.image_settings.file_format='JPEG';sc.render.image_settings.quality=91
+sc.render.resolution_x=int(os.getenv('RG_WIDTH','1040'));sc.render.resolution_y=round(sc.render.resolution_x/1.6);sc.render.resolution_percentage=100
+sc.render.image_settings.file_format='JPEG';sc.render.image_settings.quality=95
 cam=bpy.data.cameras.new('Tour camera');o=bpy.data.objects.new('Tour camera',cam);sc.collection.objects.link(o);sc.camera=o
 cam.sensor_fit='VERTICAL';cam.sensor_height=24;cam.lens=24/(2*math.tan(math.radians(48)/2));cam.clip_start=.08;cam.clip_end=160
 views=json.loads((base/'views.json').read_text())

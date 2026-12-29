@@ -4,6 +4,23 @@
 
 **線上瀏覽：** https://ddronion.github.io/pAI/
 
+## A-01 第二階段：設備細節與混合光照（2026-12-29）
+
+- 保留 18 × 14.7 m A-01 配置、全部 12 區及原一鏡到底導覽。
+- 以原本 CAD 網格為基礎增設 UR10e 末端夾具／雙光學窗口、操作工站 I/O 及線束、GPU rack 單元與風口、基準工站安全門機構、AMR 外殼與輪圈、人形機器人關節及面罩等原創參數化細節。
+- `equipment-detail.js` 將相同材質的靜態小件在原動畫父層內合批；機器人與關節依舊可動。模型為概念 CAD，非硬體控制、安全驗證或廠商的精確外殼資料。
+- `data/lighting/floor-indirect.jpg` 是 Cycles 的 diffuse INDIRECT pass 地坪烘焙（768 × 628），不包含移動機器人，經線性去噪與 sRGB 編碼後作 Three.js lightMap。並非全場即時 GI。
+- `data/lighting/benchmark-probe.hdr` 是從雙基準工站中間的靜態場景渲染出的 512 × 256 局部 RGBE HDR reflection probe。只指派至 06/07 高反射材質，其他區仍使用原有 HDRI。
+- 加入對比自適應的螢幕邊緣平滑，保留既有電影畫質開關及無 WebGL 的 Blender 逐區模式。重算 12 區及預設視角；主要工站使用較高取樣與解析度，使用 `tools/finish_tour_still.py` 作邊緣感知降噪。
+- 可重現烘焙（在上一版 export 步驟後）：
+
+```sh
+blender -b -t 8 -P tools/bake_floor_gi.py -- /tmp/robotgym-tour /tmp/robotgym-lighting
+python tools/finish_floor_gi.py /tmp/robotgym-lighting/floor-indirect.npy data/lighting/floor-indirect.jpg
+blender -b -t 8 -P tools/bake_reflection_probe.py -- /tmp/robotgym-tour /tmp/robotgym-lighting
+python tools/finish_reflection_probe.py /tmp/robotgym-lighting/benchmark-probe.npy data/lighting/benchmark-probe.hdr
+```
+
 ## A-01 寫實度升級（2026-12-29）
  
 - 保留 `data/layout-80ping.js` 的格局、尺寸、12 區視角及既有一鏡到底路徑。

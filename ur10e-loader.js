@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {installToolHead} from './equipment-detail.js';
 
 /**
  * 載入倉庫內建 Universal Robots UR10e 官方 ROS2 視覺網格（BSD-3-Clause）
@@ -88,7 +89,7 @@ function rpy(obj, p) {
  * @param {THREE.Material[]} urMats [urLight, urBlue, urJoint, urBlack, urLight]
  */
 export function createUR10eInstance(scale, urMats, basePose = [0, -1.45, 1.85, -1.95, -1.57, 0]) {
-  const root = new THREE.Group();
+  const root = new THREE.Group();root.name='DYNAMIC__UR10E';
   root.scale.setScalar(scale);
 
   // REP-103 Z-up → Three.js Y-up
@@ -128,15 +129,7 @@ export function createUR10eInstance(scale, urMats, basePose = [0, -1.45, 1.85, -
   // 簡易平行伺服夾爪（掛載於 wrist3 末端）
   const flange = rpy(new THREE.Group(), [0, 0, 0, 0, -Math.PI / 2, -Math.PI / 2]);
   link.add(flange);
-  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.08), urMats[2]);
-  grip.position.set(0.03, 0, 0);
-  grip.castShadow = true;
-  flange.add(grip);
-  for (const sy of [-0.036, 0.036]) {
-    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.014, 0.028), urMats[1]);
-    jaw.position.set(0.095, sy, 0);
-    flange.add(jaw);
-  }
+  installToolHead(flange);
 
   const applyPose = (q) => {
     for (let k = 0; k < 6; k++) joints[k].rotation.z = q[k];

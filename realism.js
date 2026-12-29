@@ -71,7 +71,20 @@ export function cinematicRenderer(renderer){
  float d=texture2D(tDepth,q).x;if(d>.99998)return 0.;vec3 delta=viewPos(q,d)-p;float len=length(delta);
  return max(0.,dot(n,delta/max(len,.0001))-.12)*(1.-smoothstep(.035,.42,len))*smoothstep(.004,.018,len);
  }
- void main(){vec2 uv=vUv;vec3 col=texture2D(tColor,uv).rgb;float d=texture2D(tDepth,uv).x;float ao=0.;
+ float luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
+ void main(){vec2 uv=vUv;vec3 col=texture2D(tColor,uv).rgb;
+ // Contrast-adaptive directional edge smoothing, preserving subpixel metal edges.
+ vec2 px=1./resolution;
+ float L=luma(texture2D(tColor,uv-vec2(px.x,0.)).rgb);
+ float R=luma(texture2D(tColor,uv+vec2(px.x,0.)).rgb);
+ float B=luma(texture2D(tColor,uv-vec2(0.,px.y)).rgb);
+ float U=luma(texture2D(tColor,uv+vec2(0.,px.y)).rgb);
+ vec2 grad=vec2(R-L,U-B);float contrast=length(grad);
+ vec2 tangent=vec2(-grad.y,grad.x)/max(contrast,.00001);
+ if(contrast>.085){vec3 a=texture2D(tColor,uv+tangent*px*.55).rgb;
+ vec3 b=texture2D(tColor,uv-tangent*px*.55).rgb;
+ col=mix(col,(a+b)*.5,min(.28,contrast*.32));}
+ float d=texture2D(tDepth,uv).x;float ao=0.;
  if(d<.99998){vec3 p=viewPos(uv,d);vec3 dx=dFdx(p),dy=dFdy(p);vec3 n=normalize(cross(dx,dy));if(n.z<0.)n=-n;
  float radius=clamp(projScale*.30/max(-p.z,.08),3.,46.);
  // Fixed directions avoid sparkling noise between frames.

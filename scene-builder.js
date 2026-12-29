@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RGBELoader } from './vendor/RGBELoader.js';
 import { equipmentBox, photographicSurfaces, subtleFloorReflection, microMaterials } from './realism.js';
+import {workcellDetails,benchmarkDetails,rackFrontDetails,amrDetails,humanoidDetails,batchDetails} from './equipment-detail.js';
 import { SITE, ZONES } from './data/layout-80ping.js';
 import { loadUR10eAssets, createUR10eInstance } from './ur10e-loader.js';
 import {
@@ -327,7 +328,7 @@ function createRoomEnvironment(renderer) {
  * 高精細 6 軸工業協作機械手臂（UR10e 比例風格：圓管連桿、法蘭軸承、藍綠端蓋、線束環、雙指伺服夾爪與腕部相機）
  */
 function createRobotArm(scale = 1, matWhite, matJoint, matAccent, matLens) {
-  const root = new THREE.Group();
+  const root = new THREE.Group();root.name='DYNAMIC__FALLBACK_ROBOT';
   const s = scale;
 
   // 底座法蘭 + 螺栓環
@@ -740,6 +741,12 @@ export function buildRobotGymScene(renderer, options = {}) {
   });
   const floorSlab=new THREE.Mesh(new THREE.PlaneGeometry(SITE.width,SITE.depth),floorMat);
   floorSlab.name='Floor slab';floorSlab.rotation.x=-Math.PI/2;floorSlab.position.y=0;floorSlab.receiveShadow=true;scene.add(floorSlab);
+  const giReady=options.offline?Promise.resolve(false):new Promise(resolve=>{
+    new THREE.TextureLoader().load('./data/lighting/floor-indirect.jpg?v=detail-2',t=>{
+      t.colorSpace=THREE.SRGBColorSpace;t.channel=0;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+      floorMat.lightMap=t;floorMat.lightMapIntensity=.70;floorMat.needsUpdate=true;resolve(true);
+    },undefined,e=>{console.warn('Baked floor GI unavailable',e);resolve(false);});
+  });
   const surfaceReady=photographicSurfaces(mat,floorMat,options.readImage,options.offline?8:Math.min(8,renderer.capabilities.getMaxAnisotropy())).catch(e=>console.warn('Surface scan fallback:',e));
   if(!options.offline)new RGBELoader().load('./showcase/assets/surfaces/workshop.hdr', (hdrTex) => {
     hdrTex.mapping=THREE.EquirectangularReflectionMapping;
@@ -878,7 +885,7 @@ export function buildRobotGymScene(renderer, options = {}) {
 
   // 高精細 AMR 移動機器人
   const makeAMR = (offsetT) => {
-    const amr = new THREE.Group();
+    const amr = new THREE.Group();amr.name='DYNAMIC__AMR';
     // 底盤 + 黃色防撞條 + 前後 LED 導航燈條
     box(0.82, 0.16, 0.6, mat.darkMetal, 0, 0.13, 0, amr);
     box(0.86, 0.04, 0.64, mat.safetyYellow, 0, 0.08, 0, amr);
@@ -910,6 +917,7 @@ export function buildRobotGymScene(renderer, options = {}) {
       hub.rotation.x = Math.PI / 2; hub.position.set(wx, 0.075, wz);
       amr.add(hub);
     }
+    amrDetails(amr,offsetT===0?'01':'02');
     z08.add(amr);
     animState.amrs.push({ group: amr, offset: offsetT });
   };
@@ -1075,6 +1083,7 @@ export function buildRobotGymScene(renderer, options = {}) {
       animState.robots.find(r => r.root === arm.root).urSlotIndex = urSlots.length - 1;
       box(0.2, 0.12, 0.2, mat.safetyYellow, cx + 0.22, tableH + 0.09, cz + 0.22, parent);
     }
+    workcellDetails(parent,cx,cz,tableH,isDual);
     addReachCircle(parent, cx, cz, 1.17);
   };
 
@@ -1110,6 +1119,7 @@ export function buildRobotGymScene(renderer, options = {}) {
     box(0.84, 2.22, 0.03, mat.glassClear, rx, 1.22, -5.915, z05, false, false);
     const led = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.04, 0.025), i === 0 ? mat.amberLed : mat.greenLed);
     led.position.set(rx, 2.2, -5.92);
+    rackFrontDetails(z05,rx,i);
     z05.add(led);
     animState.rackLeds.push(led);
     addNameplate(z05, rackLabels[i], rx, 2.43, -5.93, 0.72, 0.12, { bg: '#0f172a', color: '#38bdf8' });
@@ -1168,6 +1178,7 @@ export function buildRobotGymScene(renderer, options = {}) {
     box(0.11, 0.13, 0.08, mat.safetyYellow, cx + W / 2 + 0.06, 1.15, cz + D / 2 - 0.06, parent);
     cyl(0.028, 0.028, 0.04, 14, mat.redStop, cx + W / 2 + 0.11, 1.15, cz + D / 2 - 0.06, parent).rotation.z = Math.PI / 2;
 
+    benchmarkDetails(parent,cx,cz,W,D);
     // 重型鋼座 + 8 螺栓不鏽鋼法蘭 + UR10e 機械手臂 + 雙側快換治具台
     box(0.5, 0.82, 0.5, mat.darkMetal, cx, 0.41, cz - 0.1, parent);
     box(0.58, 0.04, 0.58, mat.alum, cx, 0.02, cz - 0.1, parent);
@@ -1225,7 +1236,7 @@ export function buildRobotGymScene(renderer, options = {}) {
 
   // 高精細關節式人形機器人（圓柱四肢、膝/肘伺服鼓輪、弧形玻璃面罩）
   const makeHumanoid = (hx, hz, phase) => {
-    const hum = new THREE.Group();
+    const hum = new THREE.Group();hum.name='DYNAMIC__HUMANOID';
     hum.position.set(hx, 0, hz);
     for (const lx of [-0.115, 0.115]) {
       // 小腿 + 大腿 + 膝關節鼓輪 + 腳掌
@@ -1268,6 +1279,7 @@ export function buildRobotGymScene(renderer, options = {}) {
       return a;
     };
     const armL = makeArm(-1), armR = makeArm(1);
+    humanoidDetails(hum,armL,armR);
     z09.add(hum);
     // 防墜圓筒式黃色捲揚機 + 黑色防墜織帶（對齊 PPTX Slide 9）
     cyl(0.12, 0.12, 0.22, 20, mat.safetyYellow, hx, 2.96, hz, z09).rotation.x = Math.PI / 2;
@@ -1338,7 +1350,7 @@ export function buildRobotGymScene(renderer, options = {}) {
   addNameplate(z11, '3D OPTICAL SCANNER · 2.0 × 2.0 m', sx, 2.48, sz - 0.95, 1.2, 0.14, { bg: '#111c26', color: '#67e8f9', rotY: Math.PI });
 
   cyl(0.47, 0.54, 0.62, 32, mat.darkMetal, sx, 0.31, sz, z11);
-  const turntable = new THREE.Group();
+  const turntable = new THREE.Group();turntable.name='DYNAMIC__TURNTABLE';
   turntable.position.set(sx, 0.64, sz);
   cyl(0.51, 0.51, 0.055, 40, mat.alum, 0, 0, 0, turntable);
   const degreeRing = new THREE.Mesh(new THREE.TorusGeometry(0.49, 0.012, 8, 48), mat.brass);
@@ -1352,7 +1364,7 @@ export function buildRobotGymScene(renderer, options = {}) {
   animState.turntable = turntable;
 
   const scanRing = new THREE.Mesh(new THREE.RingGeometry(0.52, 0.58, 48), new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.78, side: THREE.DoubleSide }));
-  scanRing.rotation.x = -Math.PI / 2; scanRing.position.set(sx, 0.85, sz);
+  scanRing.name='DYNAMIC__SCAN_RING';scanRing.rotation.x = -Math.PI / 2; scanRing.position.set(sx, 0.85, sz);
   z11.add(scanRing);
   animState.scanRing = scanRing;
 
@@ -1446,9 +1458,11 @@ export function buildRobotGymScene(renderer, options = {}) {
   }
   function applyZoneIsolation(selectedId, isolated) {
     for (const [id, g] of zoneGroups) g.visible = !isolated || id === selectedId;
+    if(floorMat.lightMap)floorMat.lightMapIntensity=isolated?0:.70;
   }
 
   setCutawayMode(true);
+  const detailCounts=batchDetails(scene);console.info('Facility manufacturing details',detailCounts);
   updateAnimation(0);
 
   // 非同步升級為官方 Universal Robots UR10e 41K 三角面高精網格（與 showcase V5.0 同級）
@@ -1463,10 +1477,33 @@ export function buildRobotGymScene(renderer, options = {}) {
       animState.urRobots.push({ ...ur, phase: slot.phase, amp: slot.amp });
       r.root.visible = false;
     }
+    const counts=batchDetails(scene);console.info('Manufacturing detail draw calls',counts);
     updateAnimation(0);
     return animState.urRobots.length;
   }).catch((err) => console.warn('UR10e fallback active:', err));
 
-  const ready=Promise.all([surfaceReady,robotReady]);
+  const probeReady=options.offline?Promise.resolve(false):Promise.all([surfaceReady,robotReady]).then(()=>new Promise(resolve=>{
+    new RGBELoader().load('./data/lighting/benchmark-probe.hdr?v=detail-2',hdr=>{
+      let pmrem=null;
+      try{
+        hdr.mapping=THREE.EquirectangularReflectionMapping;
+        pmrem=new THREE.PMREMGenerator(renderer);
+        const baked=pmrem.fromEquirectangular(hdr).texture;
+        const localMats=new Map();
+        for(const id of ['06','07'])zoneGroups.get(id)?.traverse(o=>{
+          if(!o.isMesh||Array.isArray(o.material))return;
+          const m=o.material;
+          if(!m.isMeshStandardMaterial||m.transparent||!(m.metalness>.40||m.clearcoat>.25))return;
+          if(!localMats.has(m.uuid)){
+            const copy=m.clone();copy.envMap=baked;copy.envMapIntensity=Math.min(m.envMapIntensity||1,1.1);copy.needsUpdate=true;localMats.set(m.uuid,copy);
+          }
+          o.material=localMats.get(m.uuid);
+        });
+        resolve(true);
+      }catch(e){console.warn('Baked reflection unavailable',e);resolve(false);}
+      finally{hdr.dispose();pmrem?.dispose();}
+    },undefined,e=>{console.warn('Baked reflection probe unavailable',e);resolve(false);});
+  }));
+  const ready=Promise.all([surfaceReady,robotReady,Promise.all([giReady,probeReady])]);
   return { scene, zoneGroups, dimsGroup, ceilingGroup, reflector, ready, setCutawayMode, applyZoneIsolation, updateAnimation };
 }

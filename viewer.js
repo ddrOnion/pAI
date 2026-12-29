@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { SITE, ZONES, ZONES_BY_NUMBER, PRESET_VIEWS } from './data/layout-80ping.js';
-import { buildRobotGymScene } from './scene-builder.js?v=realism-1';
-import { cinematicRenderer } from './realism.js?v=realism-1';
+import { buildRobotGymScene } from './scene-builder.js?v=realism-2';
+import { cinematicRenderer } from './realism.js?v=realism-2';
 
 const $ = (id) => document.getElementById(id);
 const mount = $('canvas-mount');
@@ -137,7 +137,7 @@ function initRenderer() {
 
   world = buildRobotGymScene(renderer);
   try {film = cinematicRenderer(renderer);} catch (e) {console.warn('Standard render fallback',e);}
-  world.ready.then(([,count])=>{if(!offline)$('status').textContent=`80.04 坪 · 12 區 · ${count??0} 台 UR10e 高精網格 · 即時 PBR`;});
+  world.ready.then(([,count,lighting])=>{if(!offline)$('status').textContent=`80.04 坪 · 12 區 · ${count??0} 台 UR10e · ${lighting?.[0]?'Baked GI · ':''}${lighting?.[1]?'Local HDR · ':''}即時 PBR`;});
 
   const resize = () => {
     const w = Math.max(wrap.clientWidth, 1);
@@ -598,7 +598,7 @@ function showOfflineView(key){
   if(key===offlineKey)return;
   offlineKey=key;
   offlineImage.alt=key==='overview'?'80 坪全場鳥瞰':(ZONES.find(z=>z.id===key)?.title||PRESET_VIEWS[key]?.name||'場景預覽');
-  offlineImage.src='./data/tour/preview-'+key+'.jpg';
+  offlineImage.src='./data/tour/preview-'+key+'.jpg?v=detail-2';
 }
 function initOffline(){
   offline=true;try{renderer?.dispose();}catch{}
@@ -617,7 +617,7 @@ function initOffline(){
   $('gesture-hint').textContent='Space 播放 · ←/→ 切區';
   $('status').textContent='Blender 離線渲染 · 逐區影像導覽；即時一鏡到底需 WebGL 2';
   // Preload the other images after the first paint.
-  setTimeout(()=>{for(const key of [...Object.keys(PRESET_VIEWS),...ZONES.map(z=>z.id)]){const pic=new Image();pic.src='./data/tour/preview-'+key+'.jpg';}},1200);
+  setTimeout(()=>{for(const key of [...Object.keys(PRESET_VIEWS),...ZONES.map(z=>z.id)]){const pic=new Image();pic.src='./data/tour/preview-'+key+'.jpg?v=detail-2';}},1200);
 }
 if(new URLSearchParams(location.search).get('stills')==='1')initOffline();
 else try {initRenderer();} catch(err){console.warn('WebGL unavailable, using exact-model stills',err);initOffline();}
