@@ -1,187 +1,593 @@
 import * as THREE from 'three';
-import {OrbitControls} from './vendor/OrbitControls.js';
+import { OrbitControls } from './vendor/OrbitControls.js';
+import { SITE, ZONES, ZONES_BY_NUMBER, PRESET_VIEWS } from './data/layout-80ping.js';
+import { buildRobotGymScene } from './scene-builder.js';
 
-const $=id=>document.getElementById(id);
-const mount=$('canvas-mount'), wrap=$('canvas-wrap'), markerLayer=$('markers');
-let data, renderer, camera, controls, scene, model, labelElements=[], dimensionGroup, selected=null, isolated=false, currentView='overview', dirty=true;
-const zoneGroups=new Map(), zonesById=new Map(), dimensionLabels=[];
-const focusBox=new THREE.Group();
-let targetSpan=42, aspect=1, mouseStart=null, ready=false;
-const views={
-  overview:{name:'全場鳥瞰',pos:[52,66,71],target:[0,.3,0],span:42,width:65},
-  top:{name:'正交俯視',pos:[0,75,.0001],target:[0,0,0],span:34,width:55},
-  work:{name:'採集工站近景',pos:[-3,10,11],target:[-12,1,-1.2],span:13.5,width:19},
-  entry:{name:'接待及公共通道',pos:[12,14,26],target:[1.25,1,8],span:17,width:23}
+const $ = (id) => document.getElementById(id);
+const mount = $('canvas-mount');
+const wrap = $('canvas-wrap');
+const markerLayer = $('markers');
+
+let renderer, camera, controls, world;
+let selectedId = null;
+let isolated = false;
+let cutawayAuto = true;
+
+// 3D marker & CAD dim label references
+const zoneMarkers = [];
+const dimLabels = [];
+
+// Smooth point-to-point camera transition ("glide")
+let glide = null; // { startPos, endPos, startTarget, endTarget, startTime, duration }
+
+// One-take continuous tour state
+const tour = {
+  active: false,
+  paused: false,
+  progress: 0, // 0..1
+  speed: 1.0,
+  totalDuration: 0,
+  stops: [], // [{ zone, startU, dwellStartU, dwellEndU, endU }]
+  posCurve: null,
+  targetCurve: null,
+  lastTick: 0
 };
-let minWidth=65;
-const BLEND_ROT=-Math.PI/2;
-const dummy=new THREE.Object3D();
 
-function initScene(){
-  renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance',alpha:false});
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.75));
-  renderer.setClearColor(0xdce6e9);
-  renderer.outputColorSpace=THREE.SRGBColorSpace;
-  renderer.toneMapping=THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure=1.19;
-  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
-  renderer.domElement.setAttribute('aria-label','拖曳以旋轉 RobotGym 三維模型');renderer.domElement.tabIndex=0;
-  mount.appendChild(renderer.domElement);
-  scene=new THREE.Scene();scene.background=new THREE.Color('#d9e4e7');
-  camera=new THREE.OrthographicCamera(-35,35,25,-25,.05,250);
-  camera.position.set(...views.overview.pos);
-  controls=new OrbitControls(camera,renderer.domElement);
-  controls.target.set(...views.overview.target);
-  controls.enableDamping=true;controls.dampingFactor=.085;controls.minZoom=.35;controls.maxZoom=7.5;
-  controls.maxPolarAngle=Math.PI/2-.045;controls.minPolarAngle=.0001;
-  controls.addEventListener('change',()=>dirty=true);
-  scene.add(new THREE.HemisphereLight(0xf1faff,0x96a5a3,2.25));
-  const sun=new THREE.DirectionalLight(0xfff6e8,2.45);sun.position.set(-30,45,25);sun.castShadow=true;
-  sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-34;sun.shadow.camera.right=34;sun.shadow.camera.top=28;sun.shadow.camera.bottom=-28;sun.shadow.camera.near=1;sun.shadow.camera.far=110;sun.shadow.bias=-.00025;sun.shadow.normalBias=.055;scene.add(sun);
-  const fill=new THREE.DirectionalLight(0xc7e7fa,1.15);fill.position.set(30,28,-28);scene.add(fill);
-  const floor=new THREE.Mesh(new THREE.PlaneGeometry(300,300),new THREE.MeshStandardMaterial({color:0xb7c8ce,roughness:.82}));floor.rotation.x=-Math.PI/2;floor.position.y=-.48;floor.receiveShadow=true;scene.add(floor);
-  model=new THREE.Group();model.name='Blender Z-up reference mesh';model.rotation.x=BLEND_ROT;scene.add(model);scene.add(focusBox);
-  const resize=()=>{const w=Math.max(wrap.clientWidth,1),h=Math.max(wrap.clientHeight,1);aspect=w/h;renderer.setSize(w,h,false);updateFrustum();dirty=true};
-  new ResizeObserver(resize).observe(wrap);resize();
-  renderer.domElement.addEventListener('pointerdown',e=>{mouseStart=[e.clientX,e.clientY]});
-  renderer.domElement.addEventListener('pointerup',pickZone);
-  renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();ready=false;showError('WebGL 連線中斷','請重新整理頁面以恢復 3D 瀏覽。')});
-  animate();
-}
-function updateFrustum(){
-  const h=Math.max(targetSpan,minWidth/aspect);camera.left=-h*aspect/2;camera.right=h*aspect/2;camera.top=h/2;camera.bottom=-h/2;camera.updateProjectionMatrix();
-}
-function setView(preset,clear=true){
-  if(!ready)return;if(clear)clearSelection(false);
-  const v=views[preset];currentView=preset;controls.enableDamping=false;controls.update();camera.position.set(...v.pos);controls.target.set(...v.target);camera.zoom=1;targetSpan=v.span;minWidth=v.width;updateFrustum();controls.update();controls.enableDamping=true;
-  $('view-current').textContent=v.name;document.querySelectorAll('.view-btn').forEach(el=>{let a=el.dataset.view===preset;el.classList.toggle('active',a);el.setAttribute('aria-pressed',String(a))});dirty=true;
-}
-function geometryFrom(d){
-  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(d.positions,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(d.normals,3));g.setIndex(d.indices);g.computeBoundingSphere();return g;
-}
-function materialFrom(m){
-  let color=new THREE.Color().setRGB(...m.color),emission=new THREE.Color().setRGB(...m.emission);
-  const transparent=m.opacity<1;
-  return new THREE.MeshStandardMaterial({name:m.name,color,metalness:m.metallic,roughness:m.roughness,emissive:emission,emissiveIntensity:1,opacity:m.opacity,transparent,depthWrite:!transparent,side:transparent?THREE.DoubleSide:THREE.FrontSide});
-}
-function makeModel(){
-  const geo=data.geometries.map(geometryFrom),mats=data.materials.map(materialFrom);
-  for(const z of ['00',...data.zones.map(z=>z.id)]){const g=new THREE.Group();g.name='Zone '+z;g.userData.zone=z;zoneGroups.set(z,g);model.add(g)}
-  for(const batch of data.batches){
-    let count=batch.transforms.length/10;
-    const mesh=new THREE.InstancedMesh(geo[batch.geometry],mats[batch.material],count);
-    mesh.name='Batched Blender mesh '+batch.zone;const a=batch.transforms;
-    for(let i=0;i<count;i++){let p=i*10;dummy.position.fromArray(a,p);dummy.quaternion.fromArray(a,p+3).normalize();dummy.scale.fromArray(a,p+7);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)}
-    mesh.instanceMatrix.needsUpdate=true;mesh.castShadow=!mesh.material.transparent;mesh.receiveShadow=true;mesh.computeBoundingSphere();zoneGroups.get(batch.zone).add(mesh)
+const clock = new THREE.Clock();
+
+/**
+ * 建置「一鏡到底」連續電影級導覽路徑
+ * 透過各區 approach 中繼點 + 鑑賞停留區間，確保穿廊順暢、絕不穿牆。
+ */
+function buildOneTakeTour() {
+  const posKeyframes = [];
+  const tgtKeyframes = [];
+  const segments = []; // { kind: 'intro'|'zone'|'outro', zone?, weight }
+
+  const pushKF = (pos, target, weight, kind, zone = null) => {
+    posKeyframes.push(new THREE.Vector3(...pos));
+    tgtKeyframes.push(new THREE.Vector3(...target));
+    segments.push({ weight, kind, zone });
+  };
+
+  // 開場：全場鳥瞰 → 俯衝進入主入口 DW 140（留足門框餘裕）
+  pushKF(PRESET_VIEWS.overview.pos, PRESET_VIEWS.overview.target, 2.4, 'intro');
+  pushKF([-3.55, 3.1, 10.8], [-3.8, 1.45, 3.6], 1.8, 'intro');
+  pushKF([-3.65, 1.85, 7.85], [-5.4, 1.48, 5.8], 1.4, 'intro');
+
+  // 依 12 頁簡報順序串聯所有分區
+  for (const z of ZONES) {
+    if (z.approach) {
+      for (const ap of z.approach) {
+        pushKF(ap, z.camera.target, 1.4, 'transit', z);
+      }
+    }
+    // 進入鑑賞視角並微幅橫移/呼吸（保持「一鏡到底」持續流動感）
+    const p = z.camera.pos;
+    const t = z.camera.target;
+    const dx = (t[0] - p[0]) * 0.06;
+    const dz = (t[2] - p[2]) * 0.06;
+    pushKF(p, t, 1.8, 'zone', z);
+    pushKF([p[0] + dx - dz * 0.55, p[1] - 0.04, p[2] + dz + dx * 0.55], t, z.tourDuration || 3.6, 'zone', z);
   }
-  renderer.shadowMap.needsUpdate=true;
-}
-function renderZoneList(){
-  const list=$('zone-list');list.replaceChildren();
-  data.zones.forEach(z=>{
-    zonesById.set(z.id,z);
-    const b=document.createElement('button');b.className='zone-row';b.dataset.zone=z.id;b.setAttribute('aria-pressed','false');
-    const chip=document.createElement('span');chip.className='zone-key';chip.textContent=z.id;chip.style.background=z.color;
-    const words=document.createElement('span');const title=document.createElement('span');title.className='zone-name';title.textContent=z.title;const en=document.createElement('span');en.className='zone-en';en.textContent=z.en;words.append(title,en);
-    const area=document.createElement('span');area.className='zone-area';area.textContent=z.area+' ';const unit=document.createElement('small');unit.textContent='m²';area.append(unit);
-    b.append(chip,words,area);b.addEventListener('click',()=>selectZone(z.id,true));list.append(b);
-    const label=document.createElement('button');label.className='marker';label.dataset.zone=z.id;label.setAttribute('aria-label',z.title+' '+z.area+' 平方公尺');label.title=z.title+' · '+z.area+' m²';
-    const num=document.createElement('span');num.className='marker-no';num.style.background=z.color;num.textContent=z.id;
-    const name=document.createElement('span');name.className='marker-name';name.textContent=z.title;label.append(num,name);
-    label.addEventListener('click',()=>selectZone(z.id,true));markerLayer.append(label);
-    const [x0,x1,y0,y1]=z.rect;const position=new THREE.Vector3((x0+x1)/2,.8,-(y0+y1)/2);
-    labelElements.push({label,position,id:z.id});
+
+  // 收尾：從量測校正區緩緩拉升回英雄鳥瞰視角
+  pushKF([-1.2, 3.4, 4.2], [0.5, 1.0, -0.5], 2.2, 'outro');
+  pushKF([8.5, 9.5, 11.8], [0, 0.5, -0.2], 2.6, 'outro');
+  pushKF(PRESET_VIEWS.overview.pos, PRESET_VIEWS.overview.target, 2.0, 'outro');
+
+  const totalWeight = segments.reduce((a, s) => a + s.weight, 0);
+  const cumulative = [];
+  let acc = 0;
+  for (const s of segments) {
+    cumulative.push(acc / totalWeight);
+    acc += s.weight;
+  }
+
+  // 建立 Catmull-Rom 樣條曲線（用 centripetal 避免轉角過衝）
+  tour.posCurve = new THREE.CatmullRomCurve3(posKeyframes, false, 'centripetal', 0.45);
+  tour.targetCurve = new THREE.CatmullRomCurve3(tgtKeyframes, false, 'centripetal', 0.45);
+  tour.totalDuration = Math.max(46, Math.round(totalWeight * 0.68));
+
+  // 建立各區在 progress (0..1) 上對應的起點供時間軸跳轉
+  const n = posKeyframes.length - 1;
+  tour.stops = ZONES.map((z) => {
+    const idx = segments.findIndex((s) => s.kind === 'zone' && s.zone && s.zone.id === z.id);
+    const endIdx = segments.map((s, i) => (s.kind === 'zone' && s.zone && s.zone.id === z.id ? i : -1)).filter((i) => i >= 0).pop();
+    return {
+      zone: z,
+      u: idx / n,
+      endU: Math.min(1, (endIdx + 0.5) / n)
+    };
   });
 }
-function addDimensions(){
-  dimensionGroup=new THREE.Group();const mat=new THREE.LineBasicMaterial({color:0x244f60,transparent:true,opacity:.95});const vectors=[
-    [[-25,.035,16.6],[25,.035,16.6]], [[-25,.035,15.15],[-25,.035,17.15]],[[25,.035,15.15],[25,.035,17.15]],
-    [[-26.5,.035,-15],[-26.5,.035,15]], [[-25.15,.035,-15],[-27,.035,-15]],[[-25.15,.035,15],[-27,.035,15]]
-  ];for(const v of vectors){const g=new THREE.BufferGeometry().setFromPoints(v.map(p=>new THREE.Vector3(...p)));dimensionGroup.add(new THREE.Line(g,mat))}
-  scene.add(dimensionGroup);dimensionGroup.visible=false;
-  for(const [text,p] of [['50 m',[0,.3,16.6]],['30 m',[-26.5,.3,0]]]){let label=document.createElement('div');label.className='dim-label';label.textContent=text;markerLayer.append(label);dimensionLabels.push({label,position:new THREE.Vector3(...p)})}
+
+function initRenderer() {
+  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.domElement.setAttribute('aria-label', 'RobotGym 80 坪互動式 3D 場域');
+  mount.appendChild(renderer.domElement);
+
+  camera = new THREE.PerspectiveCamera(50, 1, 0.12, 160);
+  camera.position.set(...PRESET_VIEWS.overview.pos);
+
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.target.set(...PRESET_VIEWS.overview.target);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.minDistance = 1.4;
+  controls.maxDistance = 38;
+  controls.maxPolarAngle = Math.PI / 2 - 0.03;
+  controls.update();
+
+  // 使用者手動拖曳時自動暫停一鏡到底導覽與滑行
+  controls.addEventListener('start', () => {
+    glide = null;
+    if (tour.active && !tour.paused) {
+      setTourPaused(true);
+    }
+  });
+
+  world = buildRobotGymScene(renderer);
+
+  const resize = () => {
+    const w = Math.max(wrap.clientWidth, 1);
+    const h = Math.max(wrap.clientHeight, 1);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h, false);
+  };
+  new ResizeObserver(resize).observe(wrap);
+  resize();
 }
-function highlight(z){
-  focusBox.clear();if(!z)return;
-  const [x0,x1,y0,y1]=z.rect,pts=[[x0,-y0],[x1,-y0],[x1,-y1],[x0,-y1],[x0,-y0]];
-  const mat=new THREE.MeshBasicMaterial({color:0x00a397,depthTest:true});
-  for(let i=0;i<4;i++){const [ax,az]=pts[i],[bx,bz]=pts[i+1],dx=bx-ax,dz=bz-az;const length=Math.hypot(dx,dz);const bar=new THREE.Mesh(new THREE.BoxGeometry(length,.04,.10),mat);bar.position.set((ax+bx)/2,.045,(az+bz)/2);bar.rotation.y=-Math.atan2(dz,dx);focusBox.add(bar)}
-}
-function selectZone(id,focus){
-  if(!ready)return;
-  const z=zonesById.get(id);if(!z)return;
-  selected=id;highlight(z);
-  $('clear-zone').disabled=false;$('selected-card').hidden=false;
-  $('selected-chip').style.background=z.color;$('selected-name').textContent=z.title;$('selected-detail').textContent=z.desc;
-  const [x0,x1,y0,y1]=z.rect;$('selected-area').textContent=z.area+' m² · '+(x1-x0)+' × '+(y1-y0)+' m';$('selected-metric').textContent=z.metric;
-  document.querySelectorAll('.zone-row').forEach(b=>{let on=b.dataset.zone===id;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on))});
-  labelElements.forEach(l=>l.label.classList.toggle('active',l.id===id));
-  applyIsolation();
-  if(focus){
-    const x=(x0+x1)/2,zz=-(y0+y1)/2, w=x1-x0,d=y1-y0;
-    let span=Math.max(8,Math.hypot(w,d)*.91);
-    if(id==='09'){span=30}
-    controls.enableDamping=false;controls.update();controls.target.set(x,.45,zz);camera.position.set(x+22,29,zz+30);camera.zoom=1;targetSpan=span;minWidth=span*1.16;updateFrustum();controls.update();controls.enableDamping=true;currentView='focus';
-    document.querySelectorAll('.view-btn').forEach(el=>{el.classList.remove('active');el.setAttribute('aria-pressed','false')});$('view-current').textContent=z.title;
+
+function renderSidebarZones() {
+  const list = $('zone-list');
+  list.replaceChildren();
+  for (const z of ZONES_BY_NUMBER) {
+    const b = document.createElement('button');
+    b.className = 'zone-row';
+    b.dataset.zone = z.id;
+    b.setAttribute('aria-pressed', 'false');
+    b.innerHTML = `
+      <span class="zone-key" style="background:${z.color}">${z.id}</span>
+      <span>
+        <span class="zone-name">${z.title}</span>
+        <span class="zone-en">${z.dimText} · ${z.en}</span>
+      </span>
+      <span class="zone-area">${z.area}<small> m²</small></span>
+    `;
+    b.addEventListener('click', () => goToZone(z.id));
+    list.appendChild(b);
   }
-  dirty=true;
 }
-function clearSelection(resetView=true){
-  selected=null;isolated=false;highlight(null);$('clear-zone').disabled=true;$('selected-card').hidden=true;$('isolate').setAttribute('aria-pressed','false');$('isolate').textContent='僅顯示此區域';
-  document.querySelectorAll('.zone-row,.marker').forEach(el=>{el.classList.remove('active');if(el.classList.contains('zone-row'))el.setAttribute('aria-pressed','false')});applyIsolation();
-  if(resetView)setView('overview',false);dirty=true;
+
+function createMarkers() {
+  markerLayer.replaceChildren();
+  zoneMarkers.length = 0;
+  dimLabels.length = 0;
+
+  for (const z of ZONES_BY_NUMBER) {
+    const el = document.createElement('button');
+    el.className = 'marker';
+    el.dataset.zone = z.id;
+    el.title = `${z.title} · ${z.dimText}`;
+    el.innerHTML = `<span class="marker-no" style="background:${z.color}">${z.id}</span><span class="marker-name">${z.title}</span>`;
+    el.addEventListener('click', () => goToZone(z.id));
+    markerLayer.appendChild(el);
+    const [x0, x1, z0, z1] = z.rect;
+    zoneMarkers.push({
+      id: z.id,
+      el,
+      pos: z.id === '08'
+        ? new THREE.Vector3(0, 0.45, 2.28)
+        : new THREE.Vector3((x0 + x1) / 2, 2.55, (z0 + z1) / 2)
+    });
+  }
+
+  const dims = [
+    ['18.00 m', [0, 0.35, 8.55]],
+    ['14.70 m', [-10.25, 0.35, 0]],
+    ['DW 140', [-3.8, 0.65, 7.85]],
+    ['AMR 8.40 × 5.10 m', [0, 0.35, 2.75]]
+  ];
+  for (const [txt, p] of dims) {
+    const d = document.createElement('div');
+    d.className = 'dim-label';
+    d.textContent = txt;
+    markerLayer.appendChild(d);
+    dimLabels.push({ el: d, pos: new THREE.Vector3(...p) });
+  }
 }
-function applyIsolation(){
-  for(const [id,g] of zoneGroups){g.visible=!isolated||id===selected||id==='00'}
-  if(renderer)renderer.shadowMap.needsUpdate=true;
+
+function renderMiniMap() {
+  const svg = $('minimap-svg');
+  if (!svg) return;
+  const W = SITE.width;
+  const D = SITE.depth;
+  const pad = 0.8;
+  svg.setAttribute('viewBox', `${-W / 2 - pad} ${-D / 2 - pad} ${W + pad * 2} ${D + pad * 2}`);
+  let markup = `<rect x="${-W / 2}" y="${-D / 2}" width="${W}" height="${D}" fill="#eef3f5" stroke="#304856" stroke-width="0.22"/>`;
+  // AMR loop
+  const l = SITE.amrLoop;
+  markup += `<rect x="${l.x0}" y="${l.z0}" width="${l.width}" height="${l.depth}" rx="${l.cornerRadius}" fill="none" stroke="#e0a512" stroke-width="0.18" stroke-dasharray="0.45 0.3"/>`;
+  // Zones
+  for (const z of ZONES_BY_NUMBER) {
+    if (z.id === '08') continue;
+    const [x0, x1, z0, z1] = z.rect;
+    markup += `<rect class="mm-zone" data-zone="${z.id}" x="${x0}" y="${z0}" width="${x1 - x0}" height="${z1 - z0}" fill="${z.color}" fill-opacity="0.24" stroke="${z.color}" stroke-width="0.1"/>`;
+  }
+  // Main entrance indicator
+  markup += `<line x1="-4.5" y1="${D / 2}" x2="-3.1" y2="${D / 2}" stroke="#0d9488" stroke-width="0.34"/>`;
+  // Camera cone + dot
+  markup += `<g id="mm-cam"><polygon id="mm-cone" points="0,0 -1.2,-2.4 1.2,-2.4" fill="rgba(8,126,133,0.28)"/><circle r="0.42" fill="#087e85" stroke="#fff" stroke-width="0.14"/></g>`;
+  svg.innerHTML = markup;
+  svg.querySelectorAll('.mm-zone').forEach((rect) => {
+    rect.style.cursor = 'pointer';
+    rect.addEventListener('click', () => goToZone(rect.dataset.zone));
+  });
 }
-function pickZone(e){
-  if(!ready||!mouseStart||Math.hypot(e.clientX-mouseStart[0],e.clientY-mouseStart[1])>6||e.button!==0)return;
-  const b=renderer.domElement.getBoundingClientRect();
-  const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2(2*(e.clientX-b.left)/b.width-1,1-2*(e.clientY-b.top)/b.height),camera);
-  const pt=ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-.028),new THREE.Vector3());
-  if(!pt)return;
-  const hit=data.zones.find(z=>{const [x0,x1,y0,y1]=z.rect;return pt.x>=x0&&pt.x<=x1&&-pt.z>=y0&&-pt.z<=y1&&(!isolated||z.id===selected)});
-  if(hit)selectZone(hit.id,false);
+
+function updateMiniMap() {
+  const camG = $('mm-cam');
+  if (!camG) return;
+  const cx = THREE.MathUtils.clamp(camera.position.x, -SITE.width / 2 - 0.5, SITE.width / 2 + 0.5);
+  const cz = THREE.MathUtils.clamp(camera.position.z, -SITE.depth / 2 - 0.5, SITE.depth / 2 + 0.5);
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  const deg = (Math.atan2(dir.x, -dir.z) * 180) / Math.PI;
+  camG.setAttribute('transform', `translate(${cx.toFixed(2)},${cz.toFixed(2)}) rotate(${deg.toFixed(1)})`);
+
+  document.querySelectorAll('.mm-zone').forEach((r) => {
+    const active = r.dataset.zone === selectedId;
+    r.setAttribute('fill-opacity', active ? '0.58' : '0.22');
+    r.setAttribute('stroke-width', active ? '0.22' : '0.1');
+  });
 }
-function place(el,p,visible){
-  if(!visible){el.hidden=true;return}
-  const q=p.clone().project(camera);const inside=q.z>=-1&&q.z<=1&&Math.abs(q.x)<.96&&Math.abs(q.y)<.94;
-  el.hidden=!inside;if(inside){el.style.left=((q.x+1)*50)+'%';el.style.top=((1-q.y)*50)+'%'}
+
+function startGlide(endPos, endTarget, duration = 1.25) {
+  glide = {
+    startPos: camera.position.clone(),
+    endPos: new THREE.Vector3(...endPos),
+    startTarget: controls.target.clone(),
+    endTarget: new THREE.Vector3(...endTarget),
+    startTime: performance.now(),
+    duration: duration * 1000
+  };
 }
-function renderOverlays(){
-  const labels=$('toggle-labels').checked,dims=$('toggle-dims').checked;
-  for(const l of labelElements)place(l.label,l.position,labels&&(!isolated||l.id===selected)&&(currentView!=='work'||l.id==='01'||l.id==='03')&&(currentView!=='entry'||l.id==='08'||l.id==='09'||l.id==='03'));
-  for(const d of dimensionLabels)place(d.label,d.position,dims);
+
+function selectZoneUI(z) {
+  selectedId = z ? z.id : null;
+  document.querySelectorAll('.zone-row').forEach((b) => {
+    const on = b.dataset.zone === selectedId;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+  zoneMarkers.forEach((m) => m.el.classList.toggle('active', m.id === selectedId));
+
+  const card = $('selected-card');
+  const clearBtn = $('clear-zone');
+  const hud = $('tour-caption');
+  if (!z) {
+    card.hidden = true;
+    clearBtn.disabled = true;
+    if (hud) hud.classList.remove('visible');
+    $('view-current').textContent = '全場鳥瞰';
+    world.applyZoneIsolation(null, false);
+    return;
+  }
+
+  clearBtn.disabled = false;
+  card.hidden = false;
+  $('selected-chip').style.background = z.color;
+  $('selected-name').textContent = `${z.id} ${z.title}`;
+  $('selected-detail').textContent = z.desc;
+  $('selected-area').textContent = `${z.dimText} · ${z.area} m²`;
+  $('selected-metric').textContent = z.metric;
+  $('view-current').textContent = `${z.id} · ${z.title}`;
+  world.applyZoneIsolation(z.id, isolated);
+
+  // Sync cinematic floating caption
+  if (hud) {
+    $('cap-badge').textContent = z.id;
+    $('cap-badge').style.background = z.color;
+    $('cap-title').textContent = z.title;
+    $('cap-en').textContent = `${z.en} · ${z.dimText}`;
+    $('cap-list').innerHTML = z.bullets.map((t) => `<li>${t}</li>`).join('');
+    hud.classList.add('visible');
+  }
 }
-function animate(){
-  requestAnimationFrame(animate);controls.update();
-  if(dirty){dirty=false;renderer.render(scene,camera);renderOverlays()}
+
+function goToZone(id) {
+  const z = ZONES.find((item) => item.id === id);
+  if (!z) return;
+  if (tour.active) {
+    setTourActive(false);
+  }
+  selectZoneUI(z);
+  startGlide(z.camera.pos, z.camera.target, 1.35);
+  document.querySelectorAll('.view-btn').forEach((b) => {
+    b.classList.remove('active');
+    b.setAttribute('aria-pressed', 'false');
+  });
 }
-function showError(title,msg){
-  const l=$('loading');l.hidden=false;l.classList.add('error');$('loading-title').textContent=title;$('loading-text').textContent=msg;$('status').textContent='3D 無法載入 · 顯示原始 Blender 渲染';$('poster').classList.remove('hidden');
+
+function setPresetView(name) {
+  const v = PRESET_VIEWS[name];
+  if (!v) return;
+  if (tour.active) setTourActive(false);
+  if (name === 'overview' || name === 'top') {
+    selectZoneUI(null);
+  }
+  startGlide(v.pos, v.target, 1.15);
+  $('view-current').textContent = v.name;
+  document.querySelectorAll('.view-btn').forEach((el) => {
+    const on = el.dataset.view === name;
+    el.classList.toggle('active', on);
+    el.setAttribute('aria-pressed', String(on));
+  });
 }
-async function loadData(){
-  // Gzip bytes are kept as a repository asset (not a CDN dependency).
-  const response=await fetch('./data/scene.json.gz');if(!response.ok)throw Error('Scene asset HTTP '+response.status);
-  if('DecompressionStream' in window){const buf=await response.arrayBuffer();const bytes=new Uint8Array(buf);if(bytes[0]===0x1f&&bytes[1]===0x8b){return JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text())}return JSON.parse(new TextDecoder().decode(bytes))}
-  throw Error('瀏覽器不支援壓縮場景，建議使用最新版 Chrome、Edge、Safari 或 Firefox。');
+
+function setTourActive(active) {
+  tour.active = active;
+  tour.paused = false;
+  tour.lastTick = performance.now();
+  const btn = $('btn-tour');
+  const bar = $('tour-bar');
+  btn.classList.toggle('playing', active);
+  btn.setAttribute('aria-pressed', String(active));
+  btn.innerHTML = active
+    ? '<span>■</span> 停止導覽'
+    : '<span>▶</span> 一鏡到底 3D 看房';
+  bar.classList.toggle('visible', active);
+  if (active) {
+    glide = null;
+    isolated = false;
+    $('isolate').setAttribute('aria-pressed', 'false');
+    $('isolate').textContent = '僅顯示此區域';
+    world.applyZoneIsolation(null, false);
+    if (tour.progress >= 0.995) tour.progress = 0;
+    $('tour-play-icon').textContent = '❚❚';
+    $('view-current').textContent = '一鏡到底導覽中';
+    document.querySelectorAll('.view-btn').forEach((b) => {
+      b.classList.remove('active');
+      b.setAttribute('aria-pressed', 'false');
+    });
+  } else {
+    $('tour-caption').classList.remove('visible');
+  }
 }
-document.querySelectorAll('.view-btn').forEach(btn=>btn.addEventListener('click',()=>setView(btn.dataset.view)));
-$('clear-zone').addEventListener('click',()=>clearSelection());
-$('isolate').addEventListener('click',()=>{isolated=!isolated;$('isolate').setAttribute('aria-pressed',String(isolated));$('isolate').textContent=isolated?'顯示全部區域':'僅顯示此區域';applyIsolation();dirty=true});
-$('toggle-labels').addEventListener('change',()=>{dirty=true});
-$('toggle-dims').addEventListener('change',()=>{if(dimensionGroup)dimensionGroup.visible=$('toggle-dims').checked;dirty=true});
-$('zoom-in').addEventListener('click',()=>{if(ready){camera.zoom=Math.min(camera.zoom*1.23,controls.maxZoom);camera.updateProjectionMatrix();dirty=true}});
-$('zoom-out').addEventListener('click',()=>{if(ready){camera.zoom=Math.max(camera.zoom/1.23,controls.minZoom);camera.updateProjectionMatrix();dirty=true}});
-$('reset').addEventListener('click',()=>setView('overview'));
-$('fullscreen').addEventListener('click',async()=>{const shell=$('view-shell');try{if(document.fullscreenElement){await document.exitFullscreen()}else if(shell.requestFullscreen){await shell.requestFullscreen()}else{shell.classList.toggle('pseudo-fullscreen')}}catch{shell.classList.toggle('pseudo-fullscreen')}});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('view-shell').classList.contains('pseudo-fullscreen'))$('view-shell').classList.remove('pseudo-fullscreen')});
-(async()=>{
-  try{
-    data=await loadData();if(data.units!=='m'||data.zones.reduce((a,z)=>a+z.area,0)!==1500)throw Error('場景資料檢查失敗');
-    renderZoneList();initScene();makeModel();addDimensions();ready=true;setView('overview');
-    $('loading').hidden=true;$('poster').classList.add('hidden');$('model-status').textContent='1:1 · METRIC MESH';$('status').textContent=data.objectCount.toLocaleString()+' 個 Blender Mesh / 標誌 · 已載入';
-    renderer.shadowMap.needsUpdate=true;dirty=true;
-  }catch(err){console.error(err);showError('無法啟動 3D 場景','請重新整理，或使用支援 WebGL 2 的新版瀏覽器。')}
-})();
+
+function setTourPaused(paused) {
+  tour.paused = paused;
+  tour.lastTick = performance.now();
+  $('tour-play-icon').textContent = paused ? '▶' : '❚❚';
+  $('view-current').textContent = paused ? '導覽已暫停' : '一鏡到底導覽中';
+}
+
+function renderTourTicks() {
+  const track = $('tour-ticks');
+  if (!track) return;
+  track.innerHTML = tour.stops
+    .map((s) => `<button class="tour-tick" data-u="${s.u.toFixed(4)}" style="left:${(s.u * 100).toFixed(2)}%;background:${s.zone.color}" title="${s.zone.id} ${s.zone.title}"></button>`)
+    .join('');
+  track.querySelectorAll('.tour-tick').forEach((tick) => {
+    tick.addEventListener('click', (e) => {
+      e.stopPropagation();
+      tour.progress = parseFloat(tick.dataset.u);
+      applyTourPose(tour.progress);
+      if (!tour.active) setTourActive(true);
+      setTourPaused(false);
+    });
+  });
+}
+
+function formatTime(sec) {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function applyTourPose(u) {
+  const t = THREE.MathUtils.clamp(u, 0, 1);
+  const pos = tour.posCurve.getPoint(t);
+  const tgt = tour.targetCurve.getPoint(t);
+  camera.position.copy(pos);
+  controls.target.copy(tgt);
+  controls.update();
+
+  // 更新進度條
+  $('tour-scrubber').value = String(Math.round(t * 1000));
+  $('tour-time').textContent = `${formatTime(t * tour.totalDuration)} / ${formatTime(tour.totalDuration)}`;
+
+  // 找出目前對應分區並同步字幕卡
+  const hit = tour.stops.find((s) => t >= s.u - 0.012 && t <= s.endU + 0.01);
+  if (hit && selectedId !== hit.zone.id) {
+    selectZoneUI(hit.zone);
+    $('view-current').textContent = `導覽 · ${hit.zone.id} ${hit.zone.title}`;
+  } else if (!hit && selectedId !== null && (t < 0.08 || t > 0.94)) {
+    selectedId = null;
+    $('tour-caption').classList.remove('visible');
+    $('view-current').textContent = t < 0.1 ? '一鏡到底 · 全場開場' : '一鏡到底 · 總覽收尾';
+  }
+}
+
+function stepTourZone(delta) {
+  if (!tour.stops.length) return;
+  let curIdx = tour.stops.findIndex((s) => s.zone.id === selectedId);
+  if (curIdx < 0) curIdx = delta > 0 ? -1 : tour.stops.length;
+  const nextIdx = (curIdx + delta + tour.stops.length) % tour.stops.length;
+  const targetStop = tour.stops[nextIdx];
+  tour.progress = targetStop.u;
+  if (!tour.active) {
+    goToZone(targetStop.zone.id);
+  } else {
+    applyTourPose(tour.progress);
+  }
+}
+
+function updateOverlays() {
+  const showLabels = $('toggle-labels').checked && !tour.active && !(camera.position.y < 3.6 && selectedId);
+  const showDims = $('toggle-dims').checked;
+  const project = (el, worldPos, visible) => {
+    if (!visible) { el.hidden = true; return; }
+    const q = worldPos.clone().project(camera);
+    const inView = q.z >= -1 && q.z <= 1 && Math.abs(q.x) < 0.96 && Math.abs(q.y) < 0.92;
+    el.hidden = !inView;
+    if (inView) {
+      el.style.left = `${(q.x + 1) * 50}%`;
+      el.style.top = `${(1 - q.y) * 50}%`;
+    }
+  };
+  for (const m of zoneMarkers) project(m.el, m.pos, showLabels && (!isolated || m.id === selectedId));
+  for (const d of dimLabels) project(d.el, d.pos, showDims);
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  const now = performance.now();
+  const elapsed = clock.getElapsedTime();
+
+  // 更新機器人、AMR、轉台與人形微動畫
+  world.updateAnimation(elapsed);
+
+  // 一鏡到底導覽播放
+  if (tour.active && !tour.paused) {
+    const dt = Math.min((now - tour.lastTick) / 1000, 0.1);
+    tour.lastTick = now;
+    tour.progress += (dt * tour.speed) / tour.totalDuration;
+    if (tour.progress >= 1) {
+      tour.progress = 1;
+      applyTourPose(1);
+      setTourActive(false);
+      $('view-current').textContent = '導覽完成 · 全場鳥瞰';
+    } else {
+      applyTourPose(tour.progress);
+    }
+  } else if (glide) {
+    const raw = Math.min(1, (now - glide.startTime) / glide.duration);
+    // Ease in-out cubic
+    const e = raw < 0.5 ? 4 * raw * raw * raw : 1 - Math.pow(-2 * raw + 2, 3) / 2;
+    camera.position.lerpVectors(glide.startPos, glide.endPos, e);
+    controls.target.lerpVectors(glide.startTarget, glide.endTarget, e);
+    if (raw >= 1) glide = null;
+  }
+
+  controls.update();
+
+  // 自動剖切：鏡頭低於 3.6m 進入室內看房時顯示完整牆面與玻璃門框，高空鳥瞰自動剖切
+  if (cutawayAuto) {
+    world.setCutawayMode(camera.position.y > 3.9);
+  }
+
+  renderer.render(world.scene, camera);
+  updateOverlays();
+  updateMiniMap();
+}
+
+function bindEvents() {
+  document.querySelectorAll('.view-btn').forEach((btn) => {
+    btn.addEventListener('click', () => setPresetView(btn.dataset.view));
+  });
+  $('btn-tour').addEventListener('click', () => {
+    if (tour.active) setTourActive(false);
+    else {
+      if (tour.progress >= 0.99) tour.progress = 0;
+      setTourActive(true);
+    }
+  });
+  $('tour-toggle').addEventListener('click', () => {
+    if (!tour.active) setTourActive(true);
+    else setTourPaused(!tour.paused);
+  });
+  $('tour-prev').addEventListener('click', () => stepTourZone(-1));
+  $('tour-next').addEventListener('click', () => stepTourZone(1));
+  $('tour-scrubber').addEventListener('input', (e) => {
+    tour.progress = parseInt(e.target.value, 10) / 1000;
+    applyTourPose(tour.progress);
+  });
+  $('tour-speed').addEventListener('change', (e) => {
+    tour.speed = parseFloat(e.target.value);
+  });
+  $('clear-zone').addEventListener('click', () => {
+    isolated = false;
+    $('isolate').setAttribute('aria-pressed', 'false');
+    $('isolate').textContent = '僅顯示此區域';
+    setPresetView('overview');
+  });
+  $('isolate').addEventListener('click', () => {
+    isolated = !isolated;
+    $('isolate').setAttribute('aria-pressed', String(isolated));
+    $('isolate').textContent = isolated ? '顯示全部區域' : '僅顯示此區域';
+    world.applyZoneIsolation(selectedId, isolated);
+  });
+  $('toggle-dims').addEventListener('change', (e) => {
+    world.dimsGroup.visible = e.target.checked;
+  });
+  $('toggle-ceiling').addEventListener('change', (e) => {
+    world.ceilingGroup.visible = e.target.checked;
+  });
+  $('toggle-walls').addEventListener('change', (e) => {
+    cutawayAuto = false;
+    world.setCutawayMode(!e.target.checked);
+  });
+  $('zoom-in').addEventListener('click', () => {
+    const dir = new THREE.Vector3().subVectors(camera.position, controls.target).multiplyScalar(0.8);
+    if (dir.length() > controls.minDistance) {
+      camera.position.copy(controls.target).add(dir);
+    }
+  });
+  $('zoom-out').addEventListener('click', () => {
+    const dir = new THREE.Vector3().subVectors(camera.position, controls.target).multiplyScalar(1.25);
+    if (dir.length() < controls.maxDistance) {
+      camera.position.copy(controls.target).add(dir);
+    }
+  });
+  $('reset').addEventListener('click', () => setPresetView('overview'));
+  $('fullscreen').addEventListener('click', async () => {
+    const shell = $('view-shell');
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (shell.requestFullscreen) await shell.requestFullscreen();
+      else shell.classList.toggle('pseudo-fullscreen');
+    } catch {
+      shell.classList.toggle('pseudo-fullscreen');
+    }
+  });
+  // 鍵盤快捷鍵
+  document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (!tour.active) setTourActive(true);
+      else setTourPaused(!tour.paused);
+    } else if (e.code === 'ArrowRight') stepTourZone(1);
+    else if (e.code === 'ArrowLeft') stepTourZone(-1);
+    else if (e.key === 'Escape' && tour.active) setTourActive(false);
+  });
+}
+
+try {
+  initRenderer();
+  renderSidebarZones();
+  createMarkers();
+  renderMiniMap();
+  buildOneTakeTour();
+  renderTourTicks();
+  bindEvents();
+  $('loading').hidden = true;
+  $('status').textContent = '80.04 坪 (264.60 m²) · 12 功能分區 · 動態 PBR 場景已就緒';
+  animate();
+} catch (err) {
+  console.error(err);
+  const l = $('loading');
+  l.hidden = false;
+  l.classList.add('error');
+  $('loading-title').textContent = '無法啟動 3D 場景';
+  $('loading-text').textContent = '請使用支援 WebGL 2 的新版瀏覽器開啟。';
+}
