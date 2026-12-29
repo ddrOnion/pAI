@@ -167,3 +167,51 @@ per time sample. The rendered views were inspected. The available headless
 environment lacks a working Chromium binary/GPU, so native WebGPU/WebGL2
 rendering remains unverified; static fallback and published assets are the
 supported preview on such a device.
+
+### Showcase V5.0 — Cinematic Digital Twin
+
+- **Render:** WebGL2 high-quality mode adds a 768 px blurred planar floor
+  reflection with a view-dependent Fresnel weight, alongside existing HDRI,
+  PBR, contact AO and cinematic post-processing. This is a planar approximation,
+  not ray-traced global illumination. WebGPU does not use this pass.
+  Offline Cycles exports now preserve glTF clearcoat; the hero and close camera
+  composition have been refined.
+- **Human demonstration:** ten digit chains, each with three independently
+  posed segments, deform the original glove mesh with cached rest-space weights.
+  42 hand landmarks now change relative to the wrists. Each hand includes
+  a normalized curl and five unsigned fingertip-to-idealized-flap-box gaps in
+  metres; the gaps are proximity estimates, not validated grasp/contact force,
+  collision avoidance, or physically simulated deformable cardboard.
+- **Capture:** four calibrated virtual cameras, two fixed snapshots
+  (robot 4.7 s, human 6.2 s). Each of the eight captures includes a
+  320 × 180 RGB PNG (Cycles), uint16 grayscale axial-depth PNG in millimetres
+  (0 invalid), and uint8 grayscale instance-ID PNG (0 background).
+  Depth and masks come from nearest opaque mesh ray intersections, with
+  camera intrinsics/extrinsics consistent with the RGB view. Transparent
+  surfaces are excluded from geometric labels. Fourteen logical scene-object
+  IDs distinguish the two robots, operator, flaps, carton, fixture, furniture and
+  environment. No actual sensor noise, measured data, or continuous
+  image sequence is included. The existing 121-frame 10 Hz pose trajectories
+  remain separately downloadable.
+- **Viewer:** RGB / depth visualization / instance preview in WebGL2; offline
+  preview contact sheets are available even without WebGL, with mode and camera
+  selection. The archive contains raw PNGs and per-mode calibration files.
+- Data: [manifest](showcase/data/manifest.json) ·
+  [raw capture ZIP](showcase/data/robotgym-v5-rgbd.zip) ·
+  [robot poses](showcase/capture-sample.json) ·
+  [human poses](showcase/human-capture-sample.json).
+- Reproduce (optional offline pipeline with Blender, Node, @napi-rs/canvas,
+  numpy and Pillow):
+
+```sh
+node tools/export_showcase.mjs /tmp/robotgym-robot
+node tools/export_showcase.mjs /tmp/robotgym-human human
+blender -b --python tools/render_showcase.py -- /tmp/robotgym-robot /tmp/robotgym-rgbd-robot dataset
+blender -b --python tools/render_showcase.py -- /tmp/robotgym-human /tmp/robotgym-rgbd-human dataset
+python tools/package_rgbd.py showcase/data /tmp/robotgym-rgbd-robot /tmp/robotgym-rgbd-human
+```
+
+Reflector is Three.js r169, MIT; see the vendored license. The human glove
+articulation and planar reflection remain illustrative approximations. Production
+GPU frame-rate validation and calibrated robot/physical interaction validation
+are outside this release.

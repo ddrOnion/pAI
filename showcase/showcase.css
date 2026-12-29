@@ -23,3 +23,5 @@ button:disabled,input:disabled{opacity:.38;cursor:not-allowed}
 
 /* V4 distinct demonstration modes and responsive fifth camera. */
 .demo-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:17px;padding:4px;background:#0f1d24;border:1px solid #30424c;border-radius:7px}.demo-tabs button{border-radius:5px;padding:10px 5px;color:#96adb6;font-size:11px;font-weight:720}.demo-tabs button.active{background:#31575b;color:#c7f0e6;border:1px solid #5ea296}.demo-tabs button:hover:not(.active){background:#243c43;color:#e4f0f0}.capture-download+.capture-download{margin-top:6px;background:#1b2b33}.camera-tools button{padding-left:12px;padding-right:12px}@media(max-width:760px){.camera-tools button{padding-left:4px;padding-right:4px;font-size:9px}}
+
+#offline-sensor{width:100%;height:auto;display:block;border-radius:5px;border:1px solid #354a55}#offline-sensor[hidden],#sensor-views[hidden]{display:none!important}

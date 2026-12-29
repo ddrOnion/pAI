@@ -33,13 +33,18 @@ if hdr_path.exists():
  nodes=sc.world.node_tree.nodes;env=nodes.new('ShaderNodeTexEnvironment');env.image=bpy.data.images.load(str(hdr_path));sc.world.node_tree.links.new(env.outputs['Color'],nodes['Background'].inputs['Color']);nodes['Background'].inputs[1].default_value=.17
 else:
  sc.world.node_tree.nodes['Background'].inputs[0].default_value=(.24,.32,.39,1);sc.world.node_tree.nodes['Background'].inputs[1].default_value=.15
-sc.render.engine='CYCLES';sc.cycles.samples=48;sc.cycles.use_denoising=False;sc.cycles.use_adaptive_sampling=True;sc.cycles.adaptive_threshold=.055;sc.cycles.max_bounces=9;sc.cycles.diffuse_bounces=5;sc.cycles.glossy_bounces=5;sc.cycles.transparent_max_bounces=12
+sc.render.engine='CYCLES';sc.cycles.samples=40;sc.cycles.use_denoising=False;sc.cycles.use_adaptive_sampling=True;sc.cycles.adaptive_threshold=.055;sc.cycles.max_bounces=9;sc.cycles.diffuse_bounces=5;sc.cycles.glossy_bounces=5;sc.cycles.transparent_max_bounces=12
 sc.cycles.sample_clamp_indirect=5
-sc.view_settings.view_transform='AgX';sc.view_settings.look='AgX - Medium High Contrast';sc.view_settings.exposure=-.66
+sc.view_settings.view_transform='AgX';sc.view_settings.look='AgX - Medium High Contrast';sc.view_settings.exposure=-.48
 sc.render.resolution_x=1440;sc.render.resolution_y=1008;sc.render.resolution_percentage=100
 sc.render.image_settings.file_format='JPEG';sc.render.image_settings.quality=94
 cam=bpy.data.cameras.new('Cell 01 camera');o=bpy.data.objects.new('Cell 01 camera',cam);sc.collection.objects.link(o);sc.camera=o
 cam.sensor_width=36
+if len(args)>2 and args[2]=='dataset':
+ sys.path.insert(0,str(Path(__file__).resolve().parent))
+ from capture_rgbd import capture_packet
+ capture_packet(sc,cam,o,base,out)
+ sys.exit(0)
 # Enable moderate physically based lens DOF for close-up only, preserving inspection legibility.
 def render(name,pos,target,lens,aperture=None):
  o.location=v(*pos);aim(o,v(*target));cam.lens=lens
@@ -49,7 +54,7 @@ def render(name,pos,target,lens,aperture=None):
  bpy.ops.render.render(write_still=True)
 if len(args)>2 and args[2]=='human':
  sc.render.resolution_x=1200;sc.render.resolution_y=840;sc.cycles.samples=36
- render('preview-human',(3.04,2.19,1.50),(0,1.19,-.03),32,8.0)
+ render('preview-human',(2.69,1.98,1.43),(0,1.18,-.03),34,7.1)
  sys.exit(0)
 if len(args)>2 and args[2]=='human-quick':
  sc.render.resolution_x=720;sc.render.resolution_y=504;sc.cycles.samples=16
@@ -60,7 +65,7 @@ if len(args)>2 and args[2]=='quick':
  render('quick',(1.75,2.10,2.95),(0,1.45,-.27),36)
  sys.exit(0)
 render('preview',(4.05,2.53,5.70),(0,1.48,-.38),34)
-render('preview-close',(1.75,2.10,2.95),(0,1.45,-.27),36,7.1)
+render('preview-close',(1.65,1.94,2.56),(0,1.37,-.27),38,7.1)
 # additional fallback views are lower resolution but actual geometry
 sc.render.resolution_x=1000;sc.render.resolution_y=750;sc.cycles.samples=40
 render('preview-operator',(.06,1.70,2.12),(0,1.44,-.29),27,8)

@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#101a20"><meta name="description" content="RobotGym 6 × 6 m 雙臂 Physical AI 摺盒數據採集示範工站">
 <title>RobotGym | Cell 01 — Physical AI Showcase</title>
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="./showcase.css?v=5">
+<link rel="stylesheet" href="./showcase.css?v=6">
 <script type="importmap">{"imports":{"three":"../vendor/three.module.min.js"}}</script>
 </head>
 <body>
@@ -17,7 +17,7 @@
 <main class="workspace">
 <section class="viewport" id="viewport" aria-label="工站 3D 展示">
   <div id="canvas"></div>
-  <div class="view-intro"><div class="eyebrow"><span class="amberline"></span> CELL 01 / PHOTOREAL EDITION</div><h1>雙臂協作摺盒工站</h1><p>6 × 6 m · 1:1 公尺制 · V4.0</p></div>
+  <div class="view-intro"><div class="eyebrow"><span class="amberline"></span> CELL 01 / CINEMATIC DIGITAL TWIN</div><h1>雙臂協作摺盒工站</h1><p>6 × 6 m · 1:1 公尺制 · V5.0</p></div>
   <div class="viewbadge"><span class="led"></span><span id="render-status">準備渲染</span></div>
   <div class="camera-tools" role="group" aria-label="相機視角">
     <button data-camera="hero" class="active" aria-pressed="true">展示</button><button data-camera="task" aria-pressed="false">操作近景</button><button data-camera="vision" aria-pressed="false">相機俯視</button><button data-camera="operator" aria-pressed="false">第一人稱</button><button data-camera="human" aria-pressed="false">人類示範</button>
@@ -43,21 +43,22 @@
     <div data-step="2"><span>03</span><div><strong>同步折疊</strong><small>Dual-arm folding</small></div><i></i></div>
     <div data-step="3"><span>04</span><div><strong>保壓與回位</strong><small>Hold &amp; retract</small></div><i></i></div>
   </div>
-  <details class="section capture-panel" id="capture-panel">
-    <summary><span>合成數據採集</span><span class="capture-tag">10 Hz · 121 幀</span></summary>
-    <p class="helper">虛擬相機與同步軌跡，非真實感測器資料。</p>
+  <details class="section capture-panel" id="capture-panel" open>
+    <summary><span>合成數據採集</span><span class="capture-tag">RGB-D · INSTANCE</span></summary>
+    <p class="helper">四視角 RGB-D、物件實例分割與 10 Hz / 121 幀合成軌跡。RGB-D ZIP 為兩組固定姿態，非真實感測器資料。</p>
     <label class="sensor-label">相機 <select id="sensor-select"><option value="0">RGB-D 01</option><option value="1">RGB-D 02</option><option value="2">RGB-D 03</option><option value="3">RGB-D 04</option></select></label>
-    <div id="sensor-views"><div class="sensor-view"><span>RGB</span><canvas id="sensor-rgb" width="320" height="180"></canvas></div><div class="sensor-view"><span>DEPTH · 0.2–4.0 m（近白遠黑）</span><canvas id="sensor-depth" width="320" height="180"></canvas></div></div>
+    <div id="sensor-views"><div class="sensor-view"><span>RGB</span><canvas id="sensor-rgb" width="320" height="180"></canvas></div><div class="sensor-view"><span>DEPTH · 0.2–4.0 m（近白遠黑）</span><canvas id="sensor-depth" width="320" height="180"></canvas></div><div class="sensor-view"><span>INSTANCE · 物件分割</span><canvas id="sensor-seg" width="320" height="180"></canvas></div></div>
+    <img id="offline-sensor" alt="離線 RGB、深度及物件 ID 預覽" hidden>
     <p id="capture-status" class="capture-status">等待虛擬相機</p><p id="capture-pose" class="capture-pose"></p>
-    <a class="capture-download" id="download-capture" href="./capture-sample.json" download>↓ 下載機械臂同步資料 JSON</a><a class="capture-download" href="./human-capture-sample.json" download>↓ 下載雙手關鍵點 JSON</a>
+    <a class="capture-download" href="./data/robotgym-v5-rgbd.zip" download>↓ 下載 8 組原始 RGB-D / Instance ZIP</a><a class="capture-download" href="./data/manifest.json" target="_blank" rel="noopener">相機標定與樣本說明 ↗</a><a class="capture-download" id="download-capture" href="./capture-sample.json" download>↓ 下載機械臂同步資料 JSON</a><a class="capture-download" href="./human-capture-sample.json" download>↓ 下載雙手關鍵點 JSON</a>
   </details>
   <div class="section specs">
     <div class="section-head"><span>工站組成</span></div>
-    <dl><div><dt>工站面積</dt><dd>36 m²</dd></div><div><dt>機器手臂</dt><dd>2 × UR10e 視覺模型</dd></div><div><dt>影像採集</dt><dd>4 × RGB-D</dd></div><div><dt>末端工具</dt><dd>電動平行夾爪</dd></div><div><dt>視覺採集</dt><dd>Object 6D / Hand Pose</dd></div><div><dt>任務物件</dt><dd>折疊式紙板</dd></div></dl>
+    <dl><div><dt>工站面積</dt><dd>36 m²</dd></div><div><dt>機器手臂</dt><dd>2 × UR10e 視覺模型</dd></div><div><dt>影像採集</dt><dd>4 × RGB-D</dd></div><div><dt>末端工具</dt><dd>電動平行夾爪</dd></div><div><dt>視覺採集</dt><dd>Object 6D / Hand Pose / Instance</dd></div><div><dt>任務物件</dt><dd>折疊式紙板</dd></div></dl>
   </div>
-  <div class="inspect-footer"><span class="led"></span> 互動式概念模型<br><small>UR10e 官方 ROS 網格、Poly Haven CC0 掃描材質及 HDRI、MakeHuman CC0 人體基礎網格。周邊空間不計入 36 m²。</small><a class="v1-link" href="./v1-preview.jpg" target="_blank" rel="noopener">比較 V1.0 渲染圖 ↗</a><a class="v1-link" href="./v2-preview.jpg" target="_blank" rel="noopener">比較 V2.0 渲染圖 ↗</a><a class="v1-link" href="./v3-preview.jpg" target="_blank" rel="noopener">比較 V3.0 渲染圖 ↗</a><a class="v1-link" id="backend-link" href="?renderer=webgpu">嘗試 WebGPU（實驗）</a><a class="v1-link" href="./assets/ASSET-SOURCES.md" target="_blank" rel="noopener">材質及人體來源 ↗</a><a class="v1-link" href="./assets/ur10e/LICENSE.txt" target="_blank" rel="noopener">UR10e 資產授權 ↗</a></div>
+  <div class="inspect-footer"><span class="led"></span> 互動式概念模型<br><small>UR10e 官方 ROS 網格、Poly Haven CC0 掃描材質及 HDRI、MakeHuman CC0 人體基礎網格。周邊空間不計入 36 m²。</small><a class="v1-link" href="./v1-preview.jpg" target="_blank" rel="noopener">比較 V1.0 渲染圖 ↗</a><a class="v1-link" href="./v2-preview.jpg" target="_blank" rel="noopener">比較 V2.0 渲染圖 ↗</a><a class="v1-link" href="./v3-preview.jpg" target="_blank" rel="noopener">比較 V3.0 渲染圖 ↗</a><a class="v1-link" href="./v4-preview.jpg" target="_blank" rel="noopener">比較 V4.0 渲染圖 ↗</a><a class="v1-link" id="backend-link" href="?renderer=webgpu">嘗試 WebGPU（實驗）</a><a class="v1-link" href="./assets/ASSET-SOURCES.md" target="_blank" rel="noopener">材質及人體來源 ↗</a><a class="v1-link" href="./assets/ur10e/LICENSE.txt" target="_blank" rel="noopener">UR10e 資產授權 ↗</a></div>
 </aside>
 </main>
-<script type="module" src="./showcase.js?v=5"></script>
+<script type="module" src="./showcase.js?v=6"></script>
 </body>
 </html>
