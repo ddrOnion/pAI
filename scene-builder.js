@@ -625,17 +625,34 @@ export function buildRobotGymScene(renderer) {
   }
   scene.add(beamsGroup);
 
-  // === 懸浮微塵粒子（強化光影體積感）===
-  const moteCount = 160;
+  // === 懸浮微塵粒子（改用柔邊圓形發光貼圖，消除預設正方形點狀）===
+  const moteTex = makeCanvasTexture(64, 64, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    g.addColorStop(0, 'rgba(255,248,228,0.95)');
+    g.addColorStop(0.38, 'rgba(255,244,214,0.42)');
+    g.addColorStop(1, 'rgba(255,244,214,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  });
+  const moteCount = 120;
   const motePos = new Float32Array(moteCount * 3);
   for (let i = 0; i < moteCount; i++) {
     motePos[i * 3] = (Math.random() - 0.5) * 16.5;
-    motePos[i * 3 + 1] = 0.4 + Math.random() * 3.1;
+    motePos[i * 3 + 1] = 0.5 + Math.random() * 2.9;
     motePos[i * 3 + 2] = (Math.random() - 0.5) * 13.0;
   }
   const moteGeo = new THREE.BufferGeometry();
   moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
-  const dustMotes = new THREE.Points(moteGeo, new THREE.PointsMaterial({ color: 0xfff5dc, size: 0.045, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const dustMotes = new THREE.Points(moteGeo, new THREE.PointsMaterial({
+    map: moteTex,
+    color: 0xfff5dc,
+    size: 0.045,
+    transparent: true,
+    opacity: 0.48,
+    alphaTest: 0.02,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  }));
   scene.add(dustMotes);
 
   // === 接地 Contact AO 軟陰影貼片（消除物件漂浮感，強化類 AAA 寫實度）===
@@ -922,8 +939,11 @@ export function buildRobotGymScene(renderer) {
   const z01 = getZoneGroup('01');
   box(0.12, 3.0, 1.1, mat.wall, -4.85, 1.5, 4.5, z01);
   box(0.12, 3.0, 1.1, mat.wall, -4.85, 1.5, 6.6, z01);
-  box(0.12, 0.8, 1.0, mat.wall, -4.85, 2.6, 5.55, z01);
-  box(0.12, 0.14, 1.0, mat.blackFrame, -4.85, 2.2, 5.55, z01);
+  // 門楣牆體（底面 y = 2.26）與黑色門框（y ∈ [2.16, 2.26]）嚴格不相交，並略寬包覆避免共面閃爍
+  box(0.12, 0.74, 1.0, mat.wall, -4.85, 2.63, 5.55, z01);
+  box(0.148, 0.1, 1.04, mat.blackFrame, -4.85, 2.21, 5.55, z01);
+  box(0.148, 2.16, 0.04, mat.blackFrame, -4.85, 1.08, 5.05, z01);
+  box(0.148, 2.16, 0.04, mat.blackFrame, -4.85, 1.08, 6.05, z01);
   box(3.9, 2.9, 0.05, mat.glass, -6.8, 1.45, 3.95, z01, false, false);
   // 溫潤木格柵背牆 + 頂部暗藏燈槽
   box(3.76, 3.1, 0.08, mat.woodSlat, -6.85, 1.55, 7.05, z01);
@@ -1320,7 +1340,7 @@ export function buildRobotGymScene(renderer) {
   addTSlotProfile(z11, [sx - 0.95, 2.38, sz + 0.95], [sx + 0.95, 2.38, sz + 0.95], 0.055, mat.blackFrame, mat.slotDark);
   addTSlotProfile(z11, [sx - 0.95, 2.38, sz - 0.95], [sx - 0.95, 2.38, sz + 0.95], 0.055, mat.blackFrame, mat.slotDark);
   addTSlotProfile(z11, [sx + 0.95, 2.38, sz - 0.95], [sx + 0.95, 2.38, sz + 0.95], 0.055, mat.blackFrame, mat.slotDark);
-  addNameplate(z11, '3D OPTICAL SCANNER · 2.0 × 2.0 m', sx, 2.48, sz - 0.95, 1.2, 0.14, { bg: '#111c26', color: '#67e8f9' });
+  addNameplate(z11, '3D OPTICAL SCANNER · 2.0 × 2.0 m', sx, 2.48, sz - 0.95, 1.2, 0.14, { bg: '#111c26', color: '#67e8f9', rotY: Math.PI });
 
   cyl(0.47, 0.54, 0.62, 32, mat.darkMetal, sx, 0.31, sz, z11);
   const turntable = new THREE.Group();
@@ -1355,10 +1375,11 @@ export function buildRobotGymScene(renderer) {
   // 黃銅 AMR 充電接點
   for (const cx of [-0.08, 0.08]) box(0.05, 0.06, 0.03, mat.brass, 7.45 + cx, 0.14, 6.86, z12);
   box(0.22, 0.04, 0.03, mat.greenLed, 7.45, 0.28, 6.86, z12);
+  // 雙門通風電池充電櫃（前面板位於 z = 6.43；所有前飾條與銘牌獨立凸出於 z <= 6.42，絕不共面閃爍）
   box(0.84, 1.94, 0.58, mat.darkMetal, 8.32, 0.97, 6.72, z12);
-  box(0.03, 1.75, 0.03, mat.alum, 8.32, 0.97, 6.42, z12);
-  box(0.68, 0.06, 0.03, mat.amberLed, 8.32, 1.78, 6.42, z12);
-  addNameplate(z12, 'LI-ION CHARGING · 48V', 8.32, 1.62, 6.42, 0.62, 0.11, { bg: '#1e1b18', color: '#fbbf24' });
+  box(0.024, 1.52, 0.018, mat.alum, 8.32, 0.84, 6.418, z12);
+  box(0.68, 0.055, 0.018, mat.amberLed, 8.32, 1.81, 6.418, z12);
+  addNameplate(z12, 'LI-ION CHARGING · 48V', 8.32, 1.65, 6.422, 0.62, 0.11, { bg: '#1e1b18', color: '#fbbf24', rotY: Math.PI });
 
   // === A-01 CAD 尺寸線 ===
   const dimsGroup = new THREE.Group();
