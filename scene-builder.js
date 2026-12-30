@@ -1,3 +1,4 @@
+import {prepareAtlas} from './indirect-atlas.js';
 import * as THREE from 'three';
 import { RGBELoader } from './vendor/RGBELoader.js';
 import { equipmentBox, photographicSurfaces, subtleFloorReflection, microMaterials } from './realism.js';
@@ -744,7 +745,7 @@ export function buildRobotGymScene(renderer, options = {}) {
   const giReady=options.offline?Promise.resolve(false):new Promise(resolve=>{
     new THREE.TextureLoader().load('./data/lighting/floor-indirect.jpg?v=detail-2',t=>{
       t.colorSpace=THREE.SRGBColorSpace;t.channel=0;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
-      floorMat.lightMap=t;floorMat.lightMapIntensity=.70;floorMat.needsUpdate=true;resolve(true);
+      floorMat.lightMap=t;floorMat.lightMapIntensity=isolatedLighting?0:.70;floorMat.needsUpdate=true;resolve(true);
     },undefined,e=>{console.warn('Baked floor GI unavailable',e);resolve(false);});
   });
   const surfaceReady=photographicSurfaces(mat,floorMat,options.readImage,options.offline?8:Math.min(8,renderer.capabilities.getMaxAnisotropy())).catch(e=>console.warn('Surface scan fallback:',e));
@@ -1067,11 +1068,19 @@ export function buildRobotGymScene(renderer, options = {}) {
       parent.add(aR.root);
       animState.robots.push({ ...aL, phase: phaseOffset, amp: 0.28 });
       animState.robots.push({ ...aR, phase: phaseOffset + Math.PI, amp: 0.28 });
-      registerURSlot(parent, [cx - 0.52, tableH + 0.05, cz], Math.PI / 2, 0.58, phaseOffset, 0.28, [0.15, -1.15, 1.75, -2.15, -1.57, 0]);
+      registerURSlot(parent, [cx - 0.52, tableH + 0.05, cz], -.25, 0.58, phaseOffset, 0.065, [0, -1.54, 1.81, -1.84, -1.57, 0]);
       animState.robots.find(r => r.root === aL.root).urSlotIndex = urSlots.length - 1;
-      registerURSlot(parent, [cx + 0.52, tableH + 0.05, cz], -Math.PI / 2, 0.58, phaseOffset + Math.PI, 0.28, [-0.15, -1.15, 1.75, -2.15, -1.57, 0]);
+      registerURSlot(parent, [cx + 0.52, tableH + 0.05, cz], Math.PI-.25, 0.58, phaseOffset, 0.065, [0, -1.54, 1.81, -1.84, -1.57, 0]);
       animState.robots.find(r => r.root === aR.root).urSlotIndex = urSlots.length - 1;
-      box(0.24, 0.14, 0.22, mat.woodLight, cx, tableH + 0.1, cz, parent);
+      // Two-piece test enclosure on the fixture, with recessed seam and fasteners.
+      box(.24,.086,.22,mat.tealAccent,cx,tableH+.096,cz,parent);
+      box(.235,.007,.215,mat.slotDark,cx,tableH+.1425,cz,parent);
+      box(.24,.032,.22,mat.whiteCabinet,cx,tableH+.162,cz,parent);
+      for(const dx of [-.09,.09])for(const dz of [-.08,.08]){
+        cyl(.007,.007,.004,16,mat.darkMetal,cx+dx,tableH+.179,cz+dz,parent);
+        cyl(.003,.003,.002,6,mat.alum,cx+dx,tableH+.182,cz+dz,parent);
+      }
+      addNameplate(parent,'RG  /  FIXTURE   04',cx,tableH+.098,cz+.111,.16,.036,{bg:'#172931',color:'#eaf6f4'});
       box(0.34, 0.025, 0.3, mat.darkMetal, cx, tableH + 0.04, cz, parent);
     } else {
       addBoltedPedestalAdapter(parent, cx, tableH + 0.03, cz - 0.25, 0.115, mat.alum, mat.darkMetal);
@@ -1430,11 +1439,12 @@ export function buildRobotGymScene(renderer, options = {}) {
     for (const ur of animState.urRobots) {
       const p = t * 1.05 + ur.phase;
       const b = ur.basePose;
+      const motion=ur.root.scale.x===.58?.24:1;
       ur.applyPose([
         b[0] + Math.sin(p * 0.65) * ur.amp,
-        b[1] + Math.sin(p) * 0.18,
-        b[2] + Math.cos(p * 1.1) * 0.22,
-        b[3] + Math.sin(p * 0.9) * 0.16,
+        b[1] + Math.sin(p) * 0.18 * motion,
+        b[2] + Math.cos(p * 1.1) * 0.22 * motion,
+        b[3] + Math.sin(p * 0.9) * 0.16 * motion,
         b[4],
         b[5] + Math.sin(p * 0.8) * 0.35
       ]);
@@ -1451,6 +1461,15 @@ export function buildRobotGymScene(renderer, options = {}) {
     }
   }
 
+  const atlasMaterials=prepareAtlas(scene,[mat.wall,ceilingMat,mat.alum,mat.breadboard,mat.raisedFloor,mat.walnut]);
+  let isolatedLighting=false;
+  const atlasReady=options.offline?Promise.resolve(false):new Promise(resolve=>{
+    new THREE.TextureLoader().load('./data/lighting/interior-v3.jpg',t=>{
+      t.colorSpace=THREE.SRGBColorSpace;t.channel=1;
+      for(const m of atlasMaterials){m.lightMap=t;m.lightMapIntensity=isolatedLighting?0:.88;m.needsUpdate=true;}
+      resolve(true);
+    },undefined,()=>resolve(false));
+  });
   function setCutawayMode(isCutaway) {
     shellFullWalls.visible = !isCutaway;
     shellHighTop.visible = !isCutaway;
@@ -1458,6 +1477,8 @@ export function buildRobotGymScene(renderer, options = {}) {
   }
   function applyZoneIsolation(selectedId, isolated) {
     for (const [id, g] of zoneGroups) g.visible = !isolated || id === selectedId;
+    isolatedLighting=isolated;
+    for(const m of atlasMaterials)m.lightMapIntensity=isolated?0:.88;
     if(floorMat.lightMap)floorMat.lightMapIntensity=isolated?0:.70;
   }
 
@@ -1482,15 +1503,15 @@ export function buildRobotGymScene(renderer, options = {}) {
     return animState.urRobots.length;
   }).catch((err) => console.warn('UR10e fallback active:', err));
 
-  const probeReady=options.offline?Promise.resolve(false):Promise.all([surfaceReady,robotReady]).then(()=>new Promise(resolve=>{
-    new RGBELoader().load('./data/lighting/benchmark-probe.hdr?v=detail-2',hdr=>{
+  const localProbe=(path,ids)=>options.offline?Promise.resolve(false):Promise.all([surfaceReady,robotReady,atlasReady]).then(()=>new Promise(resolve=>{
+    new RGBELoader().load(path,hdr=>{
       let pmrem=null;
       try{
         hdr.mapping=THREE.EquirectangularReflectionMapping;
         pmrem=new THREE.PMREMGenerator(renderer);
         const baked=pmrem.fromEquirectangular(hdr).texture;
         const localMats=new Map();
-        for(const id of ['06','07'])zoneGroups.get(id)?.traverse(o=>{
+        for(const id of ids)zoneGroups.get(id)?.traverse(o=>{
           if(!o.isMesh||Array.isArray(o.material))return;
           const m=o.material;
           if(!m.isMeshStandardMaterial||m.transparent||!(m.metalness>.40||m.clearcoat>.25))return;
@@ -1498,12 +1519,15 @@ export function buildRobotGymScene(renderer, options = {}) {
             const copy=m.clone();copy.envMap=baked;copy.envMapIntensity=Math.min(m.envMapIntensity||1,1.1);copy.needsUpdate=true;localMats.set(m.uuid,copy);
           }
           o.material=localMats.get(m.uuid);
+          if(o.material.lightMap&&!atlasMaterials.includes(o.material))atlasMaterials.push(o.material);
         });
         resolve(true);
       }catch(e){console.warn('Baked reflection unavailable',e);resolve(false);}
       finally{hdr.dispose();pmrem?.dispose();}
     },undefined,e=>{console.warn('Baked reflection probe unavailable',e);resolve(false);});
   }));
-  const ready=Promise.all([surfaceReady,robotReady,Promise.all([giReady,probeReady])]);
+  const probeReady=localProbe('./data/lighting/benchmark-probe.hdr?v=detail-2',['06','07']);
+  const captureReady=localProbe('./data/lighting/capture-v3.hdr',['03','04']);
+  const ready=Promise.all([surfaceReady,robotReady,Promise.all([giReady,probeReady,atlasReady,captureReady])]);
   return { scene, zoneGroups, dimsGroup, ceilingGroup, reflector, ready, setCutawayMode, applyZoneIsolation, updateAnimation };
 }

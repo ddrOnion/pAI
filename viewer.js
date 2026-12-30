@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
-import { SITE, ZONES, ZONES_BY_NUMBER, PRESET_VIEWS } from './data/layout-80ping.js';
-import { buildRobotGymScene } from './scene-builder.js?v=realism-2';
-import { cinematicRenderer } from './realism.js?v=realism-2';
+import { SITE, ZONES, ZONES_BY_NUMBER, PRESET_VIEWS } from './data/layout-80ping.js?v=3';
+import { buildRobotGymScene } from './scene-builder.js?v=realism-3';
+import { cinematicRenderer } from './realism.js?v=realism-3';
 
 const $ = (id) => document.getElementById(id);
 const mount = $('canvas-mount');
@@ -12,6 +12,14 @@ const markerLayer = $('markers');
 let renderer, camera, controls, world, film;
 let offline=false, offlineImage=null, offlineKey=null;
 let selectedId = null;
+let closeUp=false;
+function inspection(on){
+  closeUp=on;
+  if(!offline)controls.minDistance=on?.38:1.4;
+  document.querySelector('.minimap').hidden=on;
+  wrap.classList.toggle('inspection',on);
+  $('render-mode').href=(offline?'?mode=live':'?stills=1')+(on?'&view=macro':'');
+}
 let isolated = false;
 let cutawayAuto = true;
 
@@ -137,7 +145,7 @@ function initRenderer() {
 
   world = buildRobotGymScene(renderer);
   try {film = cinematicRenderer(renderer);} catch (e) {console.warn('Standard render fallback',e);}
-  world.ready.then(([,count,lighting])=>{if(!offline)$('status').textContent=`80.04 坪 · 12 區 · ${count??0} 台 UR10e · ${lighting?.[0]?'Baked GI · ':''}${lighting?.[1]?'Local HDR · ':''}即時 PBR`;});
+  world.ready.then(([,count,lighting])=>{if(!offline)$('status').textContent=`80.04 坪 · 12 區 · ${count??0} 台 UR10e · ${lighting?.[0]&&lighting?.[2]?'室內間接光 · ':''}${lighting?.[1]&&lighting?.[3]?'局部 HDR · ':''}即時 PBR`;});
 
   const resize = () => {
     const w = Math.max(wrap.clientWidth, 1);
@@ -312,6 +320,7 @@ function selectZoneUI(z) {
 }
 
 function goToZone(id) {
+  inspection(false);
   const z = ZONES.find((item) => item.id === id);
   if (!z) return;
   if (tour.active) {
@@ -329,8 +338,9 @@ function goToZone(id) {
 function setPresetView(name) {
   const v = PRESET_VIEWS[name];
   if (!v) return;
+  inspection(name==="macro");
   if (tour.active) setTourActive(false);
-  if (name === 'overview' || name === 'top') {
+  if (name === 'macro' || name === 'overview' || name === 'top') {
     selectZoneUI(null);
   }
   startGlide(v.pos, v.target, 1.15);
@@ -356,6 +366,7 @@ function setTourActive(active) {
     : offline?'<span>▶</span> 逐區影像導覽':'<span>▶</span> 一鏡到底 3D 看房';
   bar.classList.toggle('visible', active);
   if (active) {
+    inspection(false);
     glide = null;
     isolated = false;
     $('isolate').setAttribute('aria-pressed', 'false');
@@ -449,8 +460,8 @@ function stepTourZone(delta) {
 }
 
 function updateOverlays() {
-  const showLabels = $('toggle-labels').checked && !tour.active && !(camera.position.y < 3.6 && selectedId);
-  const showDims = $('toggle-dims').checked;
+  const showLabels = !closeUp && $('toggle-labels').checked && !tour.active && !(camera.position.y < 3.6 && selectedId);
+  const showDims = !closeUp && $('toggle-dims').checked;
   const project = (el, worldPos, visible) => {
     if (!visible) { el.hidden = true; return; }
     const q = worldPos.clone().project(camera);
@@ -598,7 +609,7 @@ function showOfflineView(key){
   if(key===offlineKey)return;
   offlineKey=key;
   offlineImage.alt=key==='overview'?'80 坪全場鳥瞰':(ZONES.find(z=>z.id===key)?.title||PRESET_VIEWS[key]?.name||'場景預覽');
-  offlineImage.src='./data/tour/preview-'+key+'.jpg?v=detail-2';
+  offlineImage.src='./data/tour/preview-'+key+'.jpg?v=detail-3';
 }
 function initOffline(){
   offline=true;try{renderer?.dispose();}catch{}
@@ -617,7 +628,7 @@ function initOffline(){
   $('gesture-hint').textContent='Space 播放 · ←/→ 切區';
   $('status').textContent='Blender 離線渲染 · 逐區影像導覽；即時一鏡到底需 WebGL 2';
   // Preload the other images after the first paint.
-  setTimeout(()=>{for(const key of [...Object.keys(PRESET_VIEWS),...ZONES.map(z=>z.id)]){const pic=new Image();pic.src='./data/tour/preview-'+key+'.jpg?v=detail-2';}},1200);
+  setTimeout(()=>{for(const key of [...Object.keys(PRESET_VIEWS),...ZONES.map(z=>z.id)]){const pic=new Image();pic.src='./data/tour/preview-'+key+'.jpg?v=detail-3';}},1200);
 }
 if(new URLSearchParams(location.search).get('stills')==='1')initOffline();
 else try {initRenderer();} catch(err){console.warn('WebGL unavailable, using exact-model stills',err);initOffline();}
@@ -628,6 +639,11 @@ try {
   buildOneTakeTour();
   renderTourTicks();
   bindEvents();
+  if(new URLSearchParams(location.search).get('view')==='macro'){
+    setPresetView('macro');glide=null;
+    camera.position.set(...PRESET_VIEWS.macro.pos);
+    controls.target.set(...PRESET_VIEWS.macro.target);controls.update();
+  }
   $('loading').hidden = true;
   if(!offline)$('status').textContent = '80.04 坪 · 12 區 · 電影畫質 PBR 場景載入中';
   animate();

@@ -278,6 +278,7 @@ export const ZONES_BY_NUMBER = [...ZONES].sort((a, b) => Number(a.id) - Number(b
 
 /** 預設視角 */
 export const PRESET_VIEWS = {
+  macro: {name:'雙臂特寫',pos:[1.05,1.53,-4.45],target:[.95,1.16,-5.55]},
   overview: {
     name: '全場鳥瞰',
     pos: [13.5, 14.2, 16.5],

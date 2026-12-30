@@ -88,3 +88,8 @@
 .offline-frame{display:block;width:100%;height:100%;object-fit:contain;background:#26343d;}
 
 .render-mode{text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center;}
+
+.inspection .minimap,.inspection .markers{display:none}
+.view-tabs{max-width:100%;overflow-x:auto}
+.view-tabs>*{flex-shrink:0;white-space:nowrap}
+@media(max-width:1100px){.viewer-head{flex-wrap:wrap;height:auto;gap:6px}.view-tabs{flex-wrap:wrap}.view-tabs .view-btn{padding:6px 8px}}

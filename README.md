@@ -4,6 +4,27 @@
 
 **線上瀏覽：** https://ddronion.github.io/pAI/
 
+## A-01 第三階段 · 雙臂特寫與室內間接光
+
+[即時特寫](https://ddronion.github.io/pAI/?view=macro) · [Cycles 特寫](https://ddronion.github.io/pAI/?stills=1&view=macro)
+
+原導覽保留 12 區及既有路徑。另設雙臂特寫，兩座雙臂桌改成朝向中央治具的同步展示。此姿態只供視覺展示。特寫與第 04 區已重算，其他離線視角沿用前版。
+
+- 牆面、天花與固定工站共 72 個物件、432 個面共用 1536² 間接光貼圖。材質使用獨立 UV1，移動設備不參與光照烘焙。單區隔離時關閉烘焙光。
+- 第 03、04 區共用新拍攝的局部 HDR 反射，06、07 區保留原有探針。採集區的反射來自固定位置，無動態視差修正。
+- 更動幾何時，請從專案根目錄重新匯出並烘焙。下列工具依賴 Blender 4.3、Node、@napi-rs/canvas、NumPy、SciPy 與 Pillow。
+
+```sh
+node tools/export_tour.mjs /tmp/r3
+node tools/check_closeup.mjs /tmp/r3
+blender -b -P tools/bake_interior.py -- /tmp/r3 /tmp/gi3
+python tools/finish_floor_gi.py /tmp/gi3/interior.npy data/lighting/interior-v3.jpg
+RG_CAPTURE=1 blender -b -P tools/bake_reflection_probe.py -- /tmp/r3 /tmp/p3
+python tools/finish_reflection_probe.py /tmp/p3/benchmark-probe.npy data/lighting/capture-v3.hdr
+RG_WIDTH=1200 RG_SAMPLES=36 blender -b -P tools/render_tour.py -- /tmp/r3 /tmp/stills3 macro
+python tools/finish_tour_still.py /tmp/stills3/preview-macro.jpg data/tour/preview-macro.jpg
+```
+
 ## A-01 第二階段：設備細節與混合光照（2026-12-29）
 
 - 保留 18 × 14.7 m A-01 配置、全部 12 區及原一鏡到底導覽。
