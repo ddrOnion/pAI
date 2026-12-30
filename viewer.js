@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
-import { SITE, ZONES, ZONES_BY_NUMBER, PRESET_VIEWS } from './data/layout-80ping.js?v=3';
-import { buildRobotGymScene } from './scene-builder.js?v=realism-3';
-import { cinematicRenderer } from './realism.js?v=realism-3';
+import { SITE, ZONES, ZONES_BY_NUMBER, PRESET_VIEWS } from './data/layout-80ping.js?v=4';
+import { buildRobotGymScene } from './scene-builder.js?v=realism-4';
+import { cinematicRenderer } from './realism.js?v=realism-4';
 
 const $ = (id) => document.getElementById(id);
 const mount = $('canvas-mount');
@@ -13,12 +13,14 @@ let renderer, camera, controls, world, film;
 let offline=false, offlineImage=null, offlineKey=null;
 let selectedId = null;
 let closeUp=false;
-function inspection(on){
+const closeViews=['macro','paired','human'];
+function inspection(name){
+  const on=closeViews.includes(name);
   closeUp=on;
   if(!offline)controls.minDistance=on?.38:1.4;
   document.querySelector('.minimap').hidden=on;
   wrap.classList.toggle('inspection',on);
-  $('render-mode').href=(offline?'?mode=live':'?stills=1')+(on?'&view=macro':'');
+  $('render-mode').href=(offline?'?mode=live':'?stills=1')+(on?'&view='+name:'');
 }
 let isolated = false;
 let cutawayAuto = true;
@@ -338,9 +340,9 @@ function goToZone(id) {
 function setPresetView(name) {
   const v = PRESET_VIEWS[name];
   if (!v) return;
-  inspection(name==="macro");
+  inspection(name);
   if (tour.active) setTourActive(false);
-  if (name === 'macro' || name === 'overview' || name === 'top') {
+  if (closeUp || name === 'overview' || name === 'top') {
     selectZoneUI(null);
   }
   startGlide(v.pos, v.target, 1.15);
@@ -609,7 +611,7 @@ function showOfflineView(key){
   if(key===offlineKey)return;
   offlineKey=key;
   offlineImage.alt=key==='overview'?'80 坪全場鳥瞰':(ZONES.find(z=>z.id===key)?.title||PRESET_VIEWS[key]?.name||'場景預覽');
-  offlineImage.src='./data/tour/preview-'+key+'.jpg?v=detail-3';
+  offlineImage.src='./data/tour/preview-'+key+'.jpg?v=detail-4';
 }
 function initOffline(){
   offline=true;try{renderer?.dispose();}catch{}
@@ -628,7 +630,7 @@ function initOffline(){
   $('gesture-hint').textContent='Space 播放 · ←/→ 切區';
   $('status').textContent='Blender 離線渲染 · 逐區影像導覽；即時一鏡到底需 WebGL 2';
   // Preload the other images after the first paint.
-  setTimeout(()=>{for(const key of [...Object.keys(PRESET_VIEWS),...ZONES.map(z=>z.id)]){const pic=new Image();pic.src='./data/tour/preview-'+key+'.jpg?v=detail-3';}},1200);
+  setTimeout(()=>{for(const key of [...Object.keys(PRESET_VIEWS),...ZONES.map(z=>z.id)]){const pic=new Image();pic.src='./data/tour/preview-'+key+'.jpg?v=detail-4';}},1200);
 }
 if(new URLSearchParams(location.search).get('stills')==='1')initOffline();
 else try {initRenderer();} catch(err){console.warn('WebGL unavailable, using exact-model stills',err);initOffline();}
@@ -639,10 +641,11 @@ try {
   buildOneTakeTour();
   renderTourTicks();
   bindEvents();
-  if(new URLSearchParams(location.search).get('view')==='macro'){
-    setPresetView('macro');glide=null;
-    camera.position.set(...PRESET_VIEWS.macro.pos);
-    controls.target.set(...PRESET_VIEWS.macro.target);controls.update();
+  const initialView=new URLSearchParams(location.search).get('view');
+  if(closeViews.includes(initialView)){
+    setPresetView(initialView);glide=null;
+    camera.position.set(...PRESET_VIEWS[initialView].pos);
+    controls.target.set(...PRESET_VIEWS[initialView].target);controls.update();
   }
   $('loading').hidden = true;
   if(!offline)$('status').textContent = '80.04 坪 · 12 區 · 電影畫質 PBR 場景載入中';

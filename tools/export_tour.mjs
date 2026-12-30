@@ -10,7 +10,7 @@ fs.mkdirSync(OUT,{recursive:true});
 const adapter=path.join(OUT,'adapter');
 fs.mkdirSync(adapter,{recursive:true});
 fs.writeFileSync(path.join(adapter,'package.json'),'{"type":"module"}');
-const files=['indirect-atlas.js','scene-builder.js','realism.js','equipment-detail.js','detail-kit.js','ur10e-loader.js','data/layout-80ping.js','vendor/Reflector.js','vendor/RoundedBoxGeometry.js','vendor/RGBELoader.js','vendor/three.module.min.js'];
+const files=['articulated.js','indirect-atlas.js','scene-builder.js','realism.js','equipment-detail.js','detail-kit.js','ur10e-loader.js','data/layout-80ping.js','vendor/Reflector.js','vendor/RoundedBoxGeometry.js','vendor/RGBELoader.js','vendor/three.module.min.js'];
 for(const rel of files){
  let dest=path.join(adapter,rel);
  fs.mkdirSync(path.dirname(dest),{recursive:true});

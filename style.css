@@ -92,4 +92,4 @@
 .inspection .minimap,.inspection .markers{display:none}
 .view-tabs{max-width:100%;overflow-x:auto}
 .view-tabs>*{flex-shrink:0;white-space:nowrap}
-@media(max-width:1100px){.viewer-head{flex-wrap:wrap;height:auto;gap:6px}.view-tabs{flex-wrap:wrap}.view-tabs .view-btn{padding:6px 8px}}
+@media(max-width:1350px){.viewer-head{flex-wrap:wrap;height:auto;gap:6px}.view-tabs{flex-wrap:wrap}.view-tabs .view-btn{padding:6px 8px}}

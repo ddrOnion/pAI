@@ -1,3 +1,4 @@
+import {pedestal,humanoid} from './articulated.js';
 import {prepareAtlas} from './indirect-atlas.js';
 import * as THREE from 'three';
 import { RGBELoader } from './vendor/RGBELoader.js';
@@ -743,7 +744,7 @@ export function buildRobotGymScene(renderer, options = {}) {
   const floorSlab=new THREE.Mesh(new THREE.PlaneGeometry(SITE.width,SITE.depth),floorMat);
   floorSlab.name='Floor slab';floorSlab.rotation.x=-Math.PI/2;floorSlab.position.y=0;floorSlab.receiveShadow=true;scene.add(floorSlab);
   const giReady=options.offline?Promise.resolve(false):new Promise(resolve=>{
-    new THREE.TextureLoader().load('./data/lighting/floor-indirect.jpg?v=detail-2',t=>{
+    new THREE.TextureLoader().load('./data/lighting/floor-indirect.jpg?v=detail-4',t=>{
       t.colorSpace=THREE.SRGBColorSpace;t.channel=0;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
       floorMat.lightMap=t;floorMat.lightMapIntensity=isolatedLighting?0:.70;floorMat.needsUpdate=true;resolve(true);
     },undefined,e=>{console.warn('Baked floor GI unavailable',e);resolve(false);});
@@ -1024,9 +1025,19 @@ export function buildRobotGymScene(renderer, options = {}) {
   };
 
   // === 共用：高精細鋁擠型採集工站 (1.70 × 1.70 m · 含真實 T-Slot 溝槽、不鏽鋼法蘭與 RGB-D 雙目相機) ===
+  const silverPlate=mat.breadboard.clone();
+  const brushed=makeCanvasTexture(1024,1024,(ctx)=>{
+    ctx.fillStyle='#bfc3c6';ctx.fillRect(0,0,1024,1024);
+    for(let j=0;j<1024;j++){ctx.fillStyle='rgba(15,25,35,'+(.04+.032*Math.sin(j*43))+')';ctx.fillRect(0,j,1024,1);}
+    for(let x=16;x<1024;x+=32)for(let y=16;y<1024;y+=32){
+      for(const [r,c] of [[5,'#e7eaec'],[4,'#555c62'],[3,'#242629']]){ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fill();}
+    }
+  });
+  silverPlate.map=brushed;silverPlate.bumpMap=brushed;silverPlate.bumpScale=.002;silverPlate.metalness=.52;
   const makeCaptureCell = (parent, cx, cz, isDual, phaseOffset, tag) => {
     const W = 1.7, D = 1.7, tableH = 0.86;
-    box(W, 0.06, D, isDual ? mat.breadboard : mat.alum, cx, tableH, cz, parent);
+    box(W, 0.06, D, tag==='DUAL-ARM 02' ? silverPlate : isDual ? mat.breadboard : mat.alum, cx, tableH, cz, parent);
+    if(tag==='DUAL-ARM 02'){animState.paired=pedestal(parent,cx,cz);return;}
     // T-Slot 鋁擠型桌腳 + 可調水平腳座 + 鋁角碼
     for (const sx of [-0.79, 0.79]) {
       for (const sz of [-0.79, 0.79]) {
@@ -1099,7 +1110,7 @@ export function buildRobotGymScene(renderer, options = {}) {
   makeCaptureCell(getZoneGroup('03'), -3.75, -5.55, false, 0.0, 'SINGLE-ARM 01 · UR10e');
   makeCaptureCell(getZoneGroup('03'), -1.55, -5.55, false, 1.6, 'SINGLE-ARM 02 · UR10e');
   makeCaptureCell(getZoneGroup('04'), 0.95, -5.55, true, 0.8, 'DUAL-ARM 01 · UR10e');
-  makeCaptureCell(getZoneGroup('04'), 3.45, -5.55, true, 2.2, 'DUAL-ARM 02 · UR10e');
+  makeCaptureCell(getZoneGroup('04'), 3.45, -5.55, true, 2.2, 'DUAL-ARM 02');
   addContactAO(-3.75, -5.55, 2.35, 2.35, getZoneGroup('03'));
   addContactAO(-1.55, -5.55, 2.35, 2.35, getZoneGroup('03'));
   addContactAO(0.95, -5.55, 2.35, 2.35, getZoneGroup('04'));
@@ -1247,54 +1258,13 @@ export function buildRobotGymScene(renderer, options = {}) {
   const makeHumanoid = (hx, hz, phase) => {
     const hum = new THREE.Group();hum.name='DYNAMIC__HUMANOID';
     hum.position.set(hx, 0, hz);
-    for (const lx of [-0.115, 0.115]) {
-      // 小腿 + 大腿 + 膝關節鼓輪 + 腳掌
-      cyl(0.05, 0.042, 0.38, 18, mat.humanoidBody, lx, 0.25, 0, hum);
-      const knee = cyl(0.048, 0.048, 0.1, 18, mat.robotJoint, lx, 0.45, 0, hum);
-      knee.rotation.z = Math.PI / 2;
-      cyl(0.062, 0.052, 0.38, 18, mat.humanoidBody, lx, 0.65, 0, hum);
-      box(0.11, 0.055, 0.23, mat.darkMetal, lx, 0.028, 0.04, hum);
-    }
-    // 骨盆 + 胸甲軀幹 + 領口 + 呼吸燈條 + 背部電池組與安全吊掛背帶
-    box(0.36, 0.15, 0.19, mat.robotJoint, 0, 0.89, 0, hum);
-    const torso=new THREE.Mesh(equipmentBox(.41,.42,.24,.052),mat.humanoidBody);torso.position.set(0,1.19,0);torso.castShadow=true;torso.receiveShadow=true;hum.add(torso);
-    for(const sx of [-1,1]){box(.12,.22,.018,mat.robotJoint,sx*.13,1.15,.123,hum);box(.075,.19,.018,mat.humanoidBody,sx*.13,1.15,.138,hum);for(const yy of [1.08,1.22]){const bolt=cyl(.009,.009,.013,12,mat.alum,sx*.13,yy,.153,hum,false);bolt.rotation.x=Math.PI/2;}}
-    box(.22,.07,.19,mat.slotDark,0,.981,0,hum);
-    box(0.34, 0.16, 0.26, mat.darkMetal, 0, 1.28, 0.01, hum);
-    box(0.24, 0.032, 0.02, mat.cyanLed, 0, 1.3, 0.145, hum, false, false);
-    box(0.26, 0.34, 0.14, mat.darkMetal, 0, 1.2, -0.17, hum);
-    box(0.16, 0.025, 0.02, mat.greenLed, 0, 1.31, -0.245, hum, false, false);
-    for (const sx of [-0.14, 0.14]) box(0.03, 0.38, 0.27, mat.safetyYellow, sx, 1.21, 0, hum, false, false);
-    cyl(0.06, 0.075, 0.09, 18, mat.robotJoint, 0, 1.44, 0, hum);
-    // 圓潤頭部 + 弧形深色感測面罩
-    cyl(0.095, 0.105, 0.2, 24, mat.humanoidBody, 0, 1.59, 0, hum);
-    const visor = cyl(0.1, 0.1, 0.09, 20, mat.granite, 0, 1.6, 0.018, hum, false);
-    visor.scale.set(1.02, 1, 0.92);
-    // 雙臂（含肩球關節、肘伺服輪、手掌）
-    const makeArm = (side) => {
-      const a = new THREE.Group();
-      a.position.set(side * 0.265, 1.36, 0);
-      const sh = new THREE.Mesh(new THREE.SphereGeometry(0.064, 18, 14), mat.robotJoint);
-      a.add(sh);
-      cyl(0.045, 0.04, 0.26, 16, mat.humanoidBody, 0, -0.15, 0, a);
-      const el = cyl(0.042, 0.042, 0.09, 16, mat.robotJoint, 0, -0.29, 0, a);
-      el.rotation.z = Math.PI / 2;
-      cyl(0.038, 0.032, 0.24, 16, mat.humanoidBody, 0, -0.43, 0, a);
-      box(.063,.075,.043,mat.darkMetal,0,-.567,0,a);
-      for(let i=0;i<4;i++){const x=-.023+i*.015;const f=box(.012,.043,.023,mat.humanoidBody,x,-.624,.003,a);f.rotation.x=.17;box(.011,.024,.017,mat.robotJoint,x,-.656,.01,a);}
-      const thumb=box(.015,.045,.028,mat.humanoidBody,side*.04,-.586,.009,a);thumb.rotation.z=side*.46;
-      const cap=cyl(.036,.036,.014,18,mat.alum,side*.048,-.29,0,a);cap.rotation.z=Math.PI/2;
-      hum.add(a);
-      return a;
-    };
-    const armL = makeArm(-1), armR = makeArm(1);
-    humanoidDetails(hum,armL,armR);
+    animState.humanoids.push(humanoid(hum,phase));
     z09.add(hum);
     // 防墜圓筒式黃色捲揚機 + 黑色防墜織帶（對齊 PPTX Slide 9）
     cyl(0.12, 0.12, 0.22, 20, mat.safetyYellow, hx, 2.96, hz, z09).rotation.x = Math.PI / 2;
     box(0.26, 0.12, 0.22, mat.darkMetal, hx, 3.1, hz, z09);
-    cyl(0.014, 0.014, 1.42, 8, mat.blackFrame, hx, 2.24, hz, z09, false);
-    animState.humanoids.push({ group: hum, armL, armR, phase });
+    addCableBundle(z09,[[hx,2.94,hz],[hx,2.2,hz-.15],[hx,1.37,hz-.174]],.012,mat.blackFrame);
+
   };
   makeHumanoid(6.55, -0.2, 0.0);
   makeHumanoid(7.65, -0.2, 1.4);
@@ -1453,18 +1423,14 @@ export function buildRobotGymScene(renderer, options = {}) {
     if (animState.scanRing) animState.scanRing.position.y = 0.72 + (Math.sin(t * 2.1) * 0.5 + 0.5) * 0.62;
     dustMotes.rotation.y = t * 0.015;
     dustMotes.position.y = Math.sin(t * 0.35) * 0.08;
-    for (const h of animState.humanoids) {
-      const p = t * 1.4 + h.phase;
-      h.group.position.y = Math.abs(Math.sin(p * 0.8)) * 0.015;
-      h.armL.rotation.x = Math.sin(p) * 0.14;
-      h.armR.rotation.x = -Math.sin(p) * 0.14;
-    }
+    animState.paired(t);
+    for(const update of animState.humanoids)update(t);
   }
 
-  const atlasMaterials=prepareAtlas(scene,[mat.wall,ceilingMat,mat.alum,mat.breadboard,mat.raisedFloor,mat.walnut]);
+  const atlasMaterials=prepareAtlas(scene,[mat.wall,ceilingMat,mat.alum,mat.breadboard,silverPlate,mat.raisedFloor,mat.walnut]);
   let isolatedLighting=false;
   const atlasReady=options.offline?Promise.resolve(false):new Promise(resolve=>{
-    new THREE.TextureLoader().load('./data/lighting/interior-v3.jpg',t=>{
+    new THREE.TextureLoader().load('./data/lighting/interior-v3.jpg?v=4',t=>{
       t.colorSpace=THREE.SRGBColorSpace;t.channel=1;
       for(const m of atlasMaterials){m.lightMap=t;m.lightMapIntensity=isolatedLighting?0:.88;m.needsUpdate=true;}
       resolve(true);
@@ -1526,8 +1492,8 @@ export function buildRobotGymScene(renderer, options = {}) {
       finally{hdr.dispose();pmrem?.dispose();}
     },undefined,e=>{console.warn('Baked reflection probe unavailable',e);resolve(false);});
   }));
-  const probeReady=localProbe('./data/lighting/benchmark-probe.hdr?v=detail-2',['06','07']);
-  const captureReady=localProbe('./data/lighting/capture-v3.hdr',['03','04']);
+  const probeReady=localProbe('./data/lighting/benchmark-probe.hdr?v=detail-4',['06','07']);
+  const captureReady=localProbe('./data/lighting/capture-v3.hdr?v=4',['03','04']);
   const ready=Promise.all([surfaceReady,robotReady,Promise.all([giReady,probeReady,atlasReady,captureReady])]);
   return { scene, zoneGroups, dimsGroup, ceilingGroup, reflector, ready, setCutawayMode, applyZoneIsolation, updateAnimation };
 }

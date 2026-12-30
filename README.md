@@ -4,6 +4,15 @@
 
 **線上瀏覽：** https://ddronion.github.io/pAI/
 
+## A-01 第四階段 · 立柱雙臂與人形機器人
+
+[立柱雙臂](https://ddronion.github.io/pAI/?view=paired) · [人形特寫](https://ddronion.github.io/pAI/?view=human) · [第一座 UR 雙臂](https://ddronion.github.io/pAI/?view=macro)
+
+- 第 04 區第一座保留兩支 UR10e，第二座使用共用肩架、黑銀雙臂、分節五指、上方雙相機與封閉機櫃。沿用 1.70 m 見方桌面，其餘尺寸依參考照片估算。
+- 第 09 區兩台人形機器人採曲面分件外殼、肩肘軸承、腕部環件及分節指骨。腳底固定，展示動作由關節帶動。
+- 十二區導覽路徑維持原設定。即時與離線模式可在同一特寫間切換。離線更新兩個新特寫、第 04、09 區、鳥瞰與平面，其餘沿用前版。
+- 匯出後執行 `node tools/check_closeup.mjs /tmp/robotgym-tour`，每 0.1 秒檢查 60 秒展示動作中的 UR 末端與立柱雙掌高度。此測試僅驗證畫面中的垂直間距，未涵蓋實機碰撞與安全認證。
+
 ## A-01 第三階段 · 雙臂特寫與室內間接光
 
 [即時特寫](https://ddronion.github.io/pAI/?view=macro) · [Cycles 特寫](https://ddronion.github.io/pAI/?stills=1&view=macro)
