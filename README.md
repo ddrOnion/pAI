@@ -4,6 +4,14 @@
 
 **線上瀏覽：** https://ddronion.github.io/pAI/
 
+## A-01 第五階段 · 主入口與 Showroom
+
+[主入口](https://ddronion.github.io/pAI/?view=entry) · [Showroom](https://ddronion.github.io/pAI/?view=01)
+
+- 主入口改由室外看向門楣、木格柵、金屬收邊與雙扇玻璃門。導覽從鳥瞰下降後穿過主入口，再經展示區側門進出。
+- 展示櫃配置縮尺機械臂與 RGB-D 相機。螢幕使用第 04 區的靜態渲染圖，非即時數據。
+- 兩種模式均可直接開啟這兩個視角。重新匯出時先備妥 data/tour/preview-paired.jpg，再用 render_tour.py 渲染 entry 和 01。
+
 ## A-01 第四階段 · 立柱雙臂與人形機器人
 
 [立柱雙臂](https://ddronion.github.io/pAI/?view=paired) · [人形特寫](https://ddronion.github.io/pAI/?view=human) · [第一座 UR 雙臂](https://ddronion.github.io/pAI/?view=macro)

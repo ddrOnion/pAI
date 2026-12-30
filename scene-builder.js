@@ -1,3 +1,4 @@
+import {gallery} from './gallery.js';
 import {pedestal,humanoid} from './articulated.js';
 import {prepareAtlas} from './indirect-atlas.js';
 import * as THREE from 'three';
@@ -826,14 +827,6 @@ export function buildRobotGymScene(renderer, options = {}) {
   box(1.4, 0.6, T, mat.wall, -3.8, 2.6, halfD, shellFullWalls);
   box(0.08, 2.3, 0.14, mat.blackFrame, -4.5, 1.15, halfD, shellFullWalls);
   box(0.08, 2.3, 0.14, mat.blackFrame, -3.1, 1.15, halfD, shellFullWalls);
-  const entryDoorLeaf = new THREE.Group();
-  entryDoorLeaf.position.set(-4.5, 0, halfD);
-  entryDoorLeaf.rotation.y = Math.PI * 0.42;
-  box(0.95, 2.24, 0.04, mat.glass, 0.475, 1.12, 0, entryDoorLeaf, false, false);
-  box(0.95, 0.06, 0.06, mat.blackFrame, 0.475, 2.24, 0, entryDoorLeaf);
-  box(0.03, 0.45, 0.04, mat.alum, 0.84, 1.05, 0.04, entryDoorLeaf, false, false);
-  shellFullWalls.add(entryDoorLeaf);
-
   // 低矮南牆基底僅在鳥瞰剖切模式顯示（shellCutawayOnly）
   box(4.5, 0.28, T, mat.wallCap, -6.75, 0.14, halfD, shellCutawayOnly);
   box(12.1, 0.28, T, mat.wallCap, 2.95, 0.14, halfD, shellCutawayOnly);
@@ -954,14 +947,12 @@ export function buildRobotGymScene(renderer, options = {}) {
   const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.44, 1.37), mat.screenGlow);
   screenMesh.position.set(-6.85, 1.72, 6.935); screenMesh.rotation.y = Math.PI;
   z01.add(screenMesh);
-  addNameplate(z01, 'PHYSICAL AI · ROBOTICS LAB', -6.85, 2.7, 6.99, 1.85, 0.22, { bg: '#16242d', color: '#99f6e4', rotY: Math.PI });
-  // 壓克力玻璃罩展示縮尺機械臂（載入後自動替換為真實 UR10e 網格）
-  box(0.56, 0.56, 0.56, mat.glassClear, -7.65, 1.16, 6.72, z01, false, false);
+  const exhibitReady=gallery({front:shellFullWalls,room:z01,box,cyl,mat,texture:makeCanvasTexture,screen:mat.screenGlow,readImage:options.readImage});
   const miniArm = createRobotArm(0.45, mat.robotWhite, mat.robotJoint, mat.tealAccent, mat.cameraLens);
-  miniArm.root.position.set(-7.65, 0.88, 6.72);
+  miniArm.root.position.set(-7.65, 0.949, 6.695);
   z01.add(miniArm.root);
   animState.robots.push({ ...miniArm, phase: 0.4, amp: 0.25 });
-  registerURSlot(z01, [-7.65, 0.88, 6.72], Math.PI, 0.34, 0.4, 0.25, [0, -1.35, 1.65, -1.8, -1.57, 0]);
+  registerURSlot(z01, [-7.65, 0.949, 6.695], Math.PI, 0.34, 0.4, 0.25, [0, -1.35, 1.65, -1.8, -1.57, 0]);
   animState.robots.find(r => r.root === miniArm.root).urSlotIndex = urSlots.length - 1;
 
   // === Zone 02: 模擬訓練區 (10 席 = 5 排 × 2 席) ===
@@ -1494,6 +1485,6 @@ export function buildRobotGymScene(renderer, options = {}) {
   }));
   const probeReady=localProbe('./data/lighting/benchmark-probe.hdr?v=detail-4',['06','07']);
   const captureReady=localProbe('./data/lighting/capture-v3.hdr?v=4',['03','04']);
-  const ready=Promise.all([surfaceReady,robotReady,Promise.all([giReady,probeReady,atlasReady,captureReady])]);
+  const ready=Promise.all([surfaceReady,robotReady,Promise.all([giReady,probeReady,atlasReady,captureReady,exhibitReady])]);
   return { scene, zoneGroups, dimsGroup, ceilingGroup, reflector, ready, setCutawayMode, applyZoneIsolation, updateAnimation };
 }

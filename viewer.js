@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
-import { SITE, ZONES, ZONES_BY_NUMBER, PRESET_VIEWS } from './data/layout-80ping.js?v=4';
-import { buildRobotGymScene } from './scene-builder.js?v=realism-4';
-import { cinematicRenderer } from './realism.js?v=realism-4';
+import { SITE, ZONES, ZONES_BY_NUMBER, PRESET_VIEWS } from './data/layout-80ping.js?v=5';
+import { buildRobotGymScene } from './scene-builder.js?v=realism-5';
+import { cinematicRenderer } from './realism.js?v=realism-5';
 
 const $ = (id) => document.getElementById(id);
 const mount = $('canvas-mount');
@@ -20,7 +20,7 @@ function inspection(name){
   if(!offline)controls.minDistance=on?.38:1.4;
   document.querySelector('.minimap').hidden=on;
   wrap.classList.toggle('inspection',on);
-  $('render-mode').href=(offline?'?mode=live':'?stills=1')+(on?'&view='+name:'');
+  $('render-mode').href=(offline?'?mode=live':'?stills=1')+(on||name==='entry'||name==='01'?'&view='+name:'');
 }
 let isolated = false;
 let cutawayAuto = true;
@@ -64,11 +64,17 @@ function buildOneTakeTour() {
 
   // 開場：全場鳥瞰 → 俯衝進入主入口 DW 140（留足門框餘裕）
   pushKF(PRESET_VIEWS.overview.pos, PRESET_VIEWS.overview.target, 2.4, 'intro');
-  pushKF([-3.55, 3.1, 10.8], [-3.8, 1.45, 3.6], 1.8, 'intro');
-  pushKF([-3.65, 1.85, 7.85], [-5.4, 1.48, 5.8], 1.4, 'intro');
+  pushKF([-2.8, 2.26, 13.45], [-3.8, 1.56, 7.35], 1.7, 'intro');
+  pushKF(PRESET_VIEWS.entry.pos, PRESET_VIEWS.entry.target, 2.6, 'intro');
+  pushKF([-3.8, 1.59, 8.52], [-3.87, 1.48, 5.45], 1.7, 'intro');
 
   // 依 12 頁簡報順序串聯所有分區
   for (const z of ZONES) {
+    // Return through the 1 m opening instead of crossing the showroom glazing.
+    if(z.id==='02'){
+      pushKF([-5.56,1.6,5.38],[-4.81,1.52,5.54],1.3,'transit',z);
+      pushKF([-4.29,1.64,5.54],[-4.07,1.49,3.31],1.3,'transit',z);
+    }
     if (z.approach) {
       for (const ap of z.approach) {
         pushKF(ap, z.camera.target, 1.4, 'transit', z);
@@ -103,6 +109,8 @@ function buildOneTakeTour() {
 
   // 建立各區在 progress (0..1) 上對應的起點供時間軸跳轉
   const n = posKeyframes.length - 1;
+  tour.entryStart=1/n;
+  tour.portal=posKeyframes.findIndex(p=>p.equals(new THREE.Vector3(...PRESET_VIEWS.entry.pos)))/n;
   tour.stops = ZONES.map((z) => {
     const idx = segments.findIndex((s) => s.kind === 'zone' && s.zone && s.zone.id === z.id);
     const endIdx = segments.map((s, i) => (s.kind === 'zone' && s.zone && s.zone.id === z.id ? i : -1)).filter((i) => i >= 0).pop();
@@ -275,6 +283,15 @@ function startGlide(endPos, endTarget, duration = 1.25) {
     startTime: performance.now(),
     duration: duration * 1000
   };
+  // Use the same doorway spline when switching directly between these two views.
+  const entry=new THREE.Vector3(...PRESET_VIEWS.entry.pos);
+  const gallery=new THREE.Vector3(...ZONES[0].camera.pos);
+  const inbound=glide.startPos.distanceTo(entry)<.12 && glide.endPos.equals(gallery);
+  const outbound=glide.startPos.distanceTo(gallery)<.12 && glide.endPos.equals(entry);
+  if(inbound||outbound){
+    glide.route=inbound?[tour.portal,tour.stops[0].u]:[tour.stops[0].u,tour.portal];
+    glide.duration=5400;
+  }
 }
 
 function selectZoneUI(z) {
@@ -322,7 +339,7 @@ function selectZoneUI(z) {
 }
 
 function goToZone(id) {
-  inspection(false);
+  inspection(id);
   const z = ZONES.find((item) => item.id === id);
   if (!z) return;
   if (tour.active) {
@@ -342,7 +359,7 @@ function setPresetView(name) {
   if (!v) return;
   inspection(name);
   if (tour.active) setTourActive(false);
-  if (closeUp || name === 'overview' || name === 'top') {
+  if (closeUp || name === 'entry' || name === 'overview' || name === 'top') {
     selectZoneUI(null);
   }
   startGlide(v.pos, v.target, 1.15);
@@ -433,7 +450,7 @@ function applyTourPose(u) {
   if(offline){
     const stop=hit||tour.stops.filter(s=>s.u<=t).at(-1);
     const zone=t<tour.stops[0].u-.012||t>tour.stops.at(-1).endU+.02?null:stop?.zone;
-    showOfflineView(zone?.id||'overview');
+    showOfflineView(zone?.id||(t>=tour.entryStart && t<tour.stops[0].u?'entry':'overview'));
     if(selectedId!==(zone?.id||null))selectZoneUI(zone||null);
     return;
   }
@@ -462,7 +479,7 @@ function stepTourZone(delta) {
 }
 
 function updateOverlays() {
-  const showLabels = !closeUp && $('toggle-labels').checked && !tour.active && !(camera.position.y < 3.6 && selectedId);
+  const showLabels = (camera.position.z<7.35 || camera.position.y>3.9) && !closeUp && $('toggle-labels').checked && !tour.active && !(camera.position.y < 3.6 && selectedId);
   const showDims = !closeUp && $('toggle-dims').checked;
   const project = (el, worldPos, visible) => {
     if (!visible) { el.hidden = true; return; }
@@ -503,8 +520,14 @@ function animate() {
     const raw = Math.min(1, (now - glide.startTime) / glide.duration);
     // Ease in-out cubic
     const e = raw < 0.5 ? 4 * raw * raw * raw : 1 - Math.pow(-2 * raw + 2, 3) / 2;
-    camera.position.lerpVectors(glide.startPos, glide.endPos, e);
-    controls.target.lerpVectors(glide.startTarget, glide.endTarget, e);
+    if(glide.route){
+      const u=THREE.MathUtils.lerp(...glide.route,raw*raw*(3-2*raw));
+      camera.position.copy(tour.posCurve.getPoint(u));
+      controls.target.copy(tour.targetCurve.getPoint(u));
+    }else{
+      camera.position.lerpVectors(glide.startPos, glide.endPos, e);
+      controls.target.lerpVectors(glide.startTarget, glide.endTarget, e);
+    }
     if (raw >= 1) glide = null;
   }
 
@@ -611,7 +634,7 @@ function showOfflineView(key){
   if(key===offlineKey)return;
   offlineKey=key;
   offlineImage.alt=key==='overview'?'80 坪全場鳥瞰':(ZONES.find(z=>z.id===key)?.title||PRESET_VIEWS[key]?.name||'場景預覽');
-  offlineImage.src='./data/tour/preview-'+key+'.jpg?v=detail-4';
+  offlineImage.src='./data/tour/preview-'+key+'.jpg?v=detail-5';
 }
 function initOffline(){
   offline=true;try{renderer?.dispose();}catch{}
@@ -630,7 +653,7 @@ function initOffline(){
   $('gesture-hint').textContent='Space 播放 · ←/→ 切區';
   $('status').textContent='Blender 離線渲染 · 逐區影像導覽；即時一鏡到底需 WebGL 2';
   // Preload the other images after the first paint.
-  setTimeout(()=>{for(const key of [...Object.keys(PRESET_VIEWS),...ZONES.map(z=>z.id)]){const pic=new Image();pic.src='./data/tour/preview-'+key+'.jpg?v=detail-4';}},1200);
+  setTimeout(()=>{for(const key of [...Object.keys(PRESET_VIEWS),...ZONES.map(z=>z.id)]){const pic=new Image();pic.src='./data/tour/preview-'+key+'.jpg?v=detail-5';}},1200);
 }
 if(new URLSearchParams(location.search).get('stills')==='1')initOffline();
 else try {initRenderer();} catch(err){console.warn('WebGL unavailable, using exact-model stills',err);initOffline();}
@@ -642,7 +665,11 @@ try {
   renderTourTicks();
   bindEvents();
   const initialView=new URLSearchParams(location.search).get('view');
-  if(closeViews.includes(initialView)){
+  if(initialView==='01'){
+    goToZone('01');glide=null;
+    const v=ZONES[0].camera;
+    camera.position.set(...v.pos);controls.target.set(...v.target);controls.update();
+  }else if(initialView==="entry"  || closeViews.includes(initialView)){
     setPresetView(initialView);glide=null;
     camera.position.set(...PRESET_VIEWS[initialView].pos);
     controls.target.set(...PRESET_VIEWS[initialView].target);controls.update();

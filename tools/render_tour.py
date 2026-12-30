@@ -15,6 +15,8 @@ def area(name,pos,target,energy,color,size,ysize):
 for x in [-6,0,6]:
  for z in [-4.8,0,4.8]:
   area('Ceiling LED', (x,3.94,z),(x,0,z),850,(.92,.96,1),3.0,.42)
+area('Portal skylight',(-3.3,3.4,11.2),(-3.8,1.15,7.45),510,(.84,.92,1),4.7,3.1)
+area('Canopy wash',(-3.8,2.76,8.26),(-3.8,1.05,7.52),135,(1,.70,.43),4.8,.09)
 area('Showcase warm ambient',(-6.7,2.6,6.2),(-7.5,1.25,6.5),150,(1,.78,.51),1.8,.25)
 for z in [-5,0,4.5]:
  area('Window diffuse daylight',(-8.75,2.45,z),(-4,1.3,z),850,(.86,.94,1),3.6,2.8)
